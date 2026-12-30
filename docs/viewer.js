@@ -215,10 +215,11 @@ function filter(preferred) {
 }
 
 function openHash() {
-  if (location.hash === "#method") {
+  const section = location.hash.slice(1);
+  if (section === "method" || section === "how-we-used-ai") {
     if (!current) filter();
-    history.replaceState(null, "", "#method");
-    el("method").scrollIntoView();
+    history.replaceState(null, "", "#" + section);
+    el(section).scrollIntoView();
     return;
   }
   const linked = attempts.find(a => "#" + a.id === location.hash);

@@ -109,6 +109,14 @@ By default the exporter reads `work/full/results`. To rebuild the published repl
 
 The [GitHub Pages source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) is `main` → `/docs`. No server-side code or build step is needed.
 
+## How we used AI
+
+We used OpenAI’s Codex throughout this project. Scott Maddox set the research direction, proposed experiments, and reviewed results and replays to spot failure modes.
+
+Codex also proposed experiments, wrote much of the code, ran training and evaluation, and analyzed the results. We sometimes gave it several hours to explore an idea and decide what to try next based on what it found. Codex built the replay viewer and drafted the documentation.
+
+The PushT simulator scores each attempt. You can [check the reported results](#reproducing-the-result) by replaying the saved commands on CPU.
+
 ## Citation
 
 If you use this work in your research, you can cite the repository.

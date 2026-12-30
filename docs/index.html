@@ -116,6 +116,9 @@
       <p>Both the T and the circle have to be in place at the planned finish and stay in place for five more steps. In this version of PushT everything starts at rest, and each goal was reached by a random sequence of moves. The robot never gets to see that sequence.</p>
       <p>We tested it on 3,072 fresh goals. It missed four. We also ran the planner nine times on each of the 1,024 goals we used during development, with different model fits and random seeds. It missed once in 9,216 tries.</p>
       <p><a href="https://github.com/scottjmaddox/push-t-solution/blob/main/APPROACH.md">Read about the approach ↗</a> &nbsp; <a href="https://github.com/scottjmaddox/push-t-solution#reproducing-the-result">Reproduce it from scratch ↗</a></p>
+      <h2 id="how-we-used-ai">How we used AI</h2>
+      <p>We used OpenAI’s Codex throughout this project. Scott Maddox set the research direction, proposed experiments, and reviewed results and replays to spot failure modes.</p>
+      <p>Codex also proposed experiments, wrote much of the code, ran training and evaluation, and analyzed the results. We sometimes gave it several hours to explore an idea and decide what to try next based on what it found. Codex built the replay viewer and drafted the documentation.</p>
     </section>
   </main>
   <footer class="wrap">PushT &nbsp; / &nbsp; <a href="https://github.com/scottjmaddox">Scott Maddox</a></footer>

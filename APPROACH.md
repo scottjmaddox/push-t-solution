@@ -1,6 +1,6 @@
 # How we got PushT working open loop
 
-[Watch the replays](https://scottjmaddox.github.io/push-t-solution/) · [Reproduce the result](README.md#reproducing-the-result)
+[Watch the replays](https://scottjmaddox.github.io/push-t-solution/) · [Reproduce the result](README.md#reproducing-the-result) · [How we used AI](#how-we-used-ai)
 
 One of the more informative runs is [a failure](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263/518). The planner narrowed it down to 32 possible solutions. Afterwards, we went back and tried all 32 in the simulator.
 
@@ -174,3 +174,9 @@ Two development replays illustrate why we still care about ranking. In [#0299](h
 Finally, we wouldn't read 99.87% as having solved robotics, or even every version of PushT. Tighten both tolerances from 20 to 5 and the same fresh plans hold on 2,098 of 3,072 goals. Start the robot in motion and one picture leaves out information about velocity. A real robot also has to contend with the world changing while it thinks. On a warmed-up RTX 5090 the original controller took about 0.72 seconds for an ordinary decision and 2.30 seconds with four extra searches. Here the simulator waits.
 
 The part we'd like to carry over to other problems is the training loop. Let the robot try things, learn from what actually happened, then give it more practice making exactly the kinds of predictions its own planner is going to rely on.
+
+## How we used AI
+
+We used OpenAI’s Codex throughout this project. Scott Maddox set the research direction, proposed experiments, and reviewed results and replays to spot failure modes.
+
+Codex also proposed experiments, wrote much of the code, ran training and evaluation, and analyzed the results. We sometimes gave it several hours to explore an idea and decide what to try next based on what it found. Codex built the replay viewer and drafted the documentation.

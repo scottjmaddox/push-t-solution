@@ -81,6 +81,11 @@ def check(browser, url):
     expect(page.locator("#step")).to_have_text("1 / 55")
     page.keyboard.press("r")
     expect(page.locator("#step")).to_have_text("0 / 55")
+    page.goto(url + "#how-we-used-ai")
+    page.reload()
+    expect(page.locator("#objects")).to_have_attribute("visibility", "visible")
+    expect(page.locator("#how-we-used-ai")).to_be_in_viewport()
+    expect(page).to_have_url(url + "#how-we-used-ai")
     assert not errors, errors
     page.close()
 
