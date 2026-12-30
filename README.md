@@ -8,7 +8,7 @@ PushT is a little 2D robotics problem. You control the red circle. You can push 
 
 [**Watch the replays**](https://scottjmaddox.github.io/push-t-solution/) · [How it works and what we learned](APPROACH.md) · [Run it yourself](#reproducing-the-result)
 
-We like [the first example](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, the circle heads off towards its own target. Then it doubles back, gives the T one more nudge, and heads back across the board. It decided to do all of that **before it moved**.
+Watch the red circle in [the first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, it heads toward its own target, then doubles back to give the T one more nudge. The robot planned both pushes **before it moved**.
 
 The planner gets two 48 × 48 RGB images. It can compare hundreds of possible plans before picking one. Once it starts moving, it gets no more observations. That's what we mean by *open loop*. It learns from random play and its own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss.
 
