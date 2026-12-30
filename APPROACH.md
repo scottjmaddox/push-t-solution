@@ -81,20 +81,44 @@ This explains much of the code in [`training/`](training/). Several earlier cont
 
 ### Training from scratch
 
-[`train.py`](train.py) fixes the order of the stages, their seeds, data sources and budgets. The stages share experience where indicated.
+The encoder learns which features of a picture to keep. The predictor learns how those features change when the robot moves. Here's when [`train.py`](train.py) updates each of them.
 
 | Stage | What happens |
 | --- | --- |
 | Random play | Generate 131,072 clips of 25 correlated random commands. Save every frame. Use 16,384 uniform and 16,384 high-change clips for the initial image training. |
-| Initial encoders | Train three times, with seeds 51, 52 and 53, for 10,000 updates each. Each encoder starts with one predictor. |
-| Goal-directed practice | Fit models that propose commands from pairs of images. Search around those proposals, execute them, and collect eight rounds of 100-command sessions. Each session consists of four successive 25-command plans. |
-| Update the representation | Initialize three transitions per encoder from its first predictor, adjust the input and output units for standardized codes, and train them on different minibatches. Alternate data collection with short joint updates to the encoder, dynamics and action models. Replay actual images so that both sides use the current encoder. Then freeze the encoders. |
-| Longer movements | Collect five successive plans per reset on 8,192 resets for each of the three encoders. Refit the dynamics. Train duration-conditioned proposals, then execute optimized plans from the three models on shared starts. Save what actually happened every five commands. |
-| Final models | Use that experience to refit the nine search predictors, train the three proposal models, and fit five new evaluators per encoder. Learn an additional check on the overall effect of the commands. Pair each proposal model with a separately trained visual check to make three versions of the planner. |
+| Learn from pairs of images | Train three encoder–predictor pairs from different random seeds (51, 52 and 53). Each pair gets 10,000 updates. |
+| Collect the first five rounds of practice | Earlier controllers propose commands, search for improvements and execute the plans. Each practice session consists of four successive 25-command plans. |
+| Train the predictors | Hold each encoder fixed. Make three copies of its predictor and train each copy on a different sequence of minibatches from play and practice. |
+| Learn together for three more rounds | After each new round of practice, update each encoder together with its three predictors and the models that propose actions. All three groups learn from the same recorded attempts. |
+| Freeze the encoders | Keep the image codes fixed for the rest of training. Give the predictors practice forecasting longer movements and train the final planner. |
 
-The joint updates use a smoothed root mean square prediction error plus the same kind of batch matching at each five-command boundary. The inverse model and action model also send smaller gradients into the encoder. The initial two-frame objective above is the easiest place to see the anti-collapse idea in isolation.
+### Why make three copies of a predictor?
 
-After freezing the encoders, we can train on longer unrolled predictions without the target space changing underneath the predictor. Each final proposal model gets 16,000 updates. The evaluators get 72,000 updates with five-block windows and a further 24,000 with three-block windows. [`training/dynamics.py`](training/dynamics.py) specifies the learning rates and checkpoint selection. Some models use Sparrow on hidden matrices and AdamW on the other parameters, while others use AdamW throughout.
+A single predictor can make a bad plan look good. We'd like several forecasts of the same push so we can check whether they agree.
+
+Take the first encoder. We make three identical copies of the predictor we trained with it. We hold the encoder fixed and give each copy 30,000 more training updates. Each copy draws its own random batches of examples, so their predictions can diverge. We repeat this for the other two encoders. That gives us **nine predictors, three per encoder**.
+
+One implementation detail matters when reusing the weights. For planning, we subtract the average code from random play and divide by a common scale. [`change_units`](training/keep_head.py) adjusts the predictor's first and last layers so it can read the rescaled code and express its predicted change in the same units.
+
+### What learns together during practice?
+
+Take a 25-command clip. We have six pictures, taken at steps 0, 5, 10, 15, 20 and 25. For a moment, focus on the push between steps 5 and 10.
+
+- **Predict the outcome.** Each predictor sees the code at step 5, how it changed since step 0, and the five commands that follow. It predicts the code at step 10.
+- **Check the prediction.** We encode the picture the robot actually saw at step 10. As in pretraining, we measure how close the prediction is and whether it identifies the right picture in the batch. Here we use a smoothed root mean square error for the distance term. We do this at every five-command interval in the clip.
+- **Learn which actions could get us there.** The action models see the start and end of the clip and learn from the commands the robot actually used. These models also help train the encoder, with a smaller weight on their gradients.
+
+During these [joint updates](training/joint_fit.py), the same picture can get a different code as the encoder learns. That's why we save the pictures. Each time we revisit the clip, we use the current encoder for both the input at step 5 and the target at step 10.
+
+We run 1,800 joint updates after each of the last three practice rounds. Then we freeze the encoders. From here on, a given picture always has the same code.
+
+### Learning to predict longer movements
+
+Now suppose the robot has to plan 50 commands ahead from a single picture. To predict step 10, it has to use its own forecast for step 5. We train it to keep doing this, feeding each prediction into the next and checking the forecasts against the recorded images every five commands.
+
+For each encoder we collect five successive plans per reset on 8,192 resets. We refit the predictors, train models to propose movements of different lengths, and try optimized plans from all three models on the same starting scenes. We record what happens every five commands.
+
+We use that experience to refine the nine search predictors and train the final proposal models, visual checks and evaluators. Each proposal model gets 16,000 updates. We train five evaluators per encoder for 72,000 updates on five-block windows and another 24,000 on three-block windows. Each block spans five commands. [`training/dynamics.py`](training/dynamics.py) specifies the learning rates and checkpoint selection. Some models use Sparrow on hidden matrices and AdamW on the other parameters, while others use AdamW throughout.
 
 ## Choosing a movement
 
