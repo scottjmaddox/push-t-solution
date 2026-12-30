@@ -1,16 +1,16 @@
-# Solving PushT in one shot
+# Solving PushT with open-loop planning
 
-If I give a robot a picture of where it is and a picture of where I want it to end up, can it figure out the entire sequence of moves up front? How much of that can it learn just by playing around?
+If we give a robot a picture of where it is and a picture of where we want it to end up, can it figure out the entire sequence of moves up front? How much of that can it learn just by playing around?
 
 PushT is a little 2D robotics problem. You control the red circle. You can push the blue T, but you can't grab it. In this version you have to get the T to the right position **and rotation**, get the circle to its own target, and leave both there.
 
 <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-0.png" alt="Start of the first attempt" width="32%"></a> <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-19.png" alt="After the first push" width="32%"></a> <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-55.png" alt="Both objects at their goals" width="32%"></a>
 
-[**Watch the replays**](https://scottjmaddox.github.io/push-t-solution/) · [How it works and what I learned](APPROACH.md) · [Run it yourself](#reproducing-the-result)
+[**Watch the replays**](https://scottjmaddox.github.io/push-t-solution/) · [How it works and what we learned](APPROACH.md) · [Run it yourself](#reproducing-the-result)
 
-I like [the first example](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, the circle heads off towards its own target. Then it doubles back, gives the T one more nudge, and heads back across the board. It decided to do all of that **before it moved**.
+We like [the first example](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, the circle heads off towards its own target. Then it doubles back, gives the T one more nudge, and heads back across the board. It decided to do all of that **before it moved**.
 
-The planner gets two 48 × 48 RGB images. It gets no more observations once it starts moving. That's what I mean by *open loop*. It learns from random play and its own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss.
+The planner gets two 48 × 48 RGB images. It can compare hundreds of possible plans before picking one. Once it starts moving, it gets no more observations. That's what we mean by *open loop*. It learns from random play and its own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss.
 
 ## How well does it work?
 
@@ -19,7 +19,7 @@ The planner gets two 48 × 48 RGB images. It gets no more observations once it s
 | Fresh goals, one attempt each | 3,068 / 3,072 | **99.87%** |
 | Development goals, nine attempts each | 9,215 / 9,216 | 99.989% |
 
-I'd go by the first number. I used the 1,024 development goals repeatedly while working on the planner. The nine runs vary the proposal and action-check fit and the search seed. They share the same world models.
+We'd go by the first number. We used the 1,024 development goals repeatedly while working on the planner. The nine runs vary the proposal and action-check fit and the search seed. They share the same world models.
 
 The robot has to be within tolerance at the end of its plan and stay there through five idle commands. This is a specific test with reachable goals, everything starting at rest, and a simulator that waits while we plan. The [task definition](APPROACH.md#what-counts-as-success) matters quite a bit when comparing PushT results.
 
@@ -37,7 +37,7 @@ Open [localhost:8000](http://127.0.0.1:8000/). No GPU or Python packages are nee
 
 ## Reproducing the result
 
-I used Linux and a single RTX 5090 with 32 GB of GPU memory. The [uv](https://docs.astral.sh/uv/) lockfile pins the Python 3.12 environment. Run everything from the repository root.
+We used Linux and a single RTX 5090 with 32 GB of GPU memory. The [uv](https://docs.astral.sh/uv/) lockfile pins the Python 3.12 environment. Run everything from the repository root.
 
 ```sh
 git clone https://github.com/scottjmaddox/push-t-solution.git
@@ -62,7 +62,7 @@ uv run --locked python tasks.py
 uv run --locked python evaluate.py
 ```
 
-Training generates its own experience in the simulator. No dataset or model download is needed beyond the locked dependencies. This is a substantial run. I'd budget many hours, a CUDA GPU with bfloat16 and CUDA graph support, and about 150 GB of free disk for the environment and intermediate data. Several collectors use up to 16 worker processes.
+Training generates its own experience in the simulator. No dataset or model download is needed beyond the locked dependencies. This is a substantial run. We'd budget many hours, a CUDA GPU with bfloat16 and CUDA graph support, and about 150 GB of free disk for the environment and intermediate data. Several collectors use up to 16 worker processes.
 
 - `train.py` runs the [training sequence](APPROACH.md#training-from-scratch) and writes `work/full/controller-{51,52,53}.pt`. Rerun it to skip completed stages. To start over, move `work/full` aside first.
 - `evaluate.py` plans and scores both sets. Use `--suite test` for just the fresh goals or `--suite grid` for the repeated development runs. The evaluator saves each completed group under `work/full/results/`. Move that directory aside to force new decisions with the same weights.
@@ -108,3 +108,17 @@ By default the exporter reads `work/full/results`. To rebuild the published repl
 `uv run --locked python -m pytest -q` runs the CPU tests. For the optional browser test, install Chromium with `uv run --no-project --with playwright playwright install chromium` and run `uv run --no-project --with playwright python tests/browser.py`.
 
 The [GitHub Pages source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) is `main` → `/docs`. No server-side code or build step is needed.
+
+## Citation
+
+If you use this work in your research, you can cite the repository.
+
+```bibtex
+@misc{maddox2026pusht,
+  author       = {Maddox, Scott J.},
+  title        = {Solving {PushT} with open-loop planning},
+  year         = {2026},
+  howpublished = {GitHub repository},
+  url          = {https://github.com/scottjmaddox/push-t-solution}
+}
+```

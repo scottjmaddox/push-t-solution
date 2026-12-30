@@ -1,20 +1,20 @@
-# How I got PushT working open loop
+# How we got PushT working open loop
 
 [Watch the replays](https://scottjmaddox.github.io/push-t-solution/) · [Reproduce the result](README.md#reproducing-the-result)
 
-One of the more informative runs is [a failure](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263/518). The planner narrowed it down to 32 possible solutions. Afterwards, I went back and tried all 32 in the simulator.
+One of the more informative runs is [a failure](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263/518). The planner narrowed it down to 32 possible solutions. Afterwards, we went back and tried all 32 in the simulator.
 
 **31 worked. It picked the other one.**
 
-That's a frustrating way to miss, but it's also a pretty useful clue. If I'd just watched the robot fail, I might have concluded that it needed a longer planning horizon, a better search algorithm, or a lot more search. In this case it already had 31 good answers to choose from.
+That's a frustrating way to miss, but it's also a pretty useful clue. If we'd just watched the robot fail, we might have concluded that it needed a longer planning horizon, a better search algorithm, or a lot more search. In this case it already had 31 good answers to choose from.
 
-The question that got me interested in this was how far we could get with a self-supervised world model. Could the robot learn enough from seeing the consequences of its own actions to plan a fairly complicated sequence of pushes? I wanted to find out what it would take to make that reliable, even if it couldn't look again to correct a mistake.
+How far could we get with a self-supervised world model? Could the robot learn enough from seeing the consequences of its own actions to plan a fairly complicated sequence of pushes? We wanted to find out what it would take to make that reliable, even if it couldn't look again to correct a mistake.
 
 ## What the robot gets to see
 
 There are two images. Each is 48 × 48 pixels in color. One shows the starting scene, the other shows the desired scene. The T and pusher start at rest. Everything else the robot needs to know has to come from training.
 
-In the [first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1), the pusher makes contact twice. Between pushes it moves quite a ways away from the T. If I insisted that every move make the scene look more like the goal, it'd have a hard time doing that.
+In the [first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1), the pusher makes contact twice. Between pushes it moves quite a ways away from the T. If we insisted that every move make the scene look more like the goal, it'd have a hard time doing that.
 
 The solution is to let the robot imagine a whole sequence of actions, including the part where it stops. It can change its mind as many times as the planning budget allows. Once it sends the first command, it's committed.
 
@@ -42,9 +42,9 @@ The diagram is the **test-time** algorithm. The actual simulator comes in at the
 
 You could train a network to predict the next image. But if the goal is to decide which way to push, how much do we really care about the exact color of a pixel on the edge of the T?
 
-I used a joint embedding predictive architecture, or JEPA. An encoder turns each picture into 64 numbers. A predictor takes the first code and the intervening commands and tries to predict the second code. The same encoder processes both pictures.
+We used a joint embedding predictive architecture, or JEPA. An encoder turns each picture into 64 numbers. A predictor takes the first code and the intervening commands and tries to predict the second code. The same encoder processes both pictures.
 
-The obvious problem is that if the encoder always produces 64 zeros, prediction is really easy. So I ask a second question. **Given the prediction and a batch of 192 possible outcomes, which picture actually came next?**
+The obvious problem is that if the encoder always produces 64 zeros, prediction is really easy. So we ask a second question. **Given the prediction and a batch of 192 possible outcomes, which picture actually came next?**
 
 Suppose one example is a push just above the center of the T and another is a push just below it. The two outcomes can have similar translations and very different rotations. To the extent that telling those pictures apart helps identify the right answer, the encoder has a reason to preserve orientation. It never sees an angle label. There's also no guarantee that every useful distinction will be represented equally well.
 
@@ -63,7 +63,7 @@ $$
 
 The first term makes the prediction close. The second is ordinary cross-entropy with the diagonal of the matching matrix as the correct answers. A constant representation gives a uniform guess and a classification loss of $\log 192$ before weighting. That makes collapse a poor solution to the matching problem. It doesn't prove that optimization can never collapse.
 
-Gradients go through both image encodings. I keep a running average of the weights for the checkpoint. There's no teacher providing the target and no pixel decoder to train.
+Gradients go through both image encodings. We keep a running average of the weights for the checkpoint. There's no teacher providing the target and no pixel decoder to train.
 
 - **Images.** Split each frame into 144 patches of 4 × 4 pixels. Project to width 64, run four transformer blocks, average the token outputs, project 64 to 64, and RMS normalize. The blocks use 2D rotary positions, four query heads sharing one key/value head, clipped queries and keys, learned query scaling, gated attention and SwiGLU.
 - **Pairs.** Sample two frames one to five commands apart. Zero-pad the remaining command slots. Add independent Gaussian noise with standard deviation one on the 0–255 image scale. Half of each batch comes from uniform play and half from clips with a large visual change.
@@ -75,7 +75,7 @@ The matching task keeps the code informative enough to get started. A separate p
 
 Random play is cheap. It's also a pretty odd distribution to test a planner on. The planner is specifically looking for sequences that its model thinks will work unusually well. That includes sequences for which the model is unusually wrong.
 
-I let earlier versions of the robot try to get from one picture to another and record what happened. Suppose it aimed for image A and ended up at image B. That gives me a training example of how to reach B, along with a concrete example of what those commands do. I can use both even if it missed A by a mile.
+We let earlier versions of the robot try to get from one picture to another and recorded what happened. Suppose it aimed for image A and ended up at image B. That gives us a training example of how to reach B, along with a concrete example of what those commands do. We can use both even if it missed A by a mile.
 
 This explains much of the code in [`training/`](training/). Several earlier controllers are needed to generate the experience used by the final one. Only [`planner.py`](planner.py) and the models it loads are needed to choose actions once training is over.
 
@@ -94,7 +94,7 @@ This explains much of the code in [`training/`](training/). Several earlier cont
 
 The joint updates use a smoothed root mean square prediction error plus the same kind of batch matching at each five-command boundary. The inverse model and action model also send smaller gradients into the encoder. The initial two-frame objective above is the easiest place to see the anti-collapse idea in isolation.
 
-After freezing the encoders, I can train on longer unrolled predictions without the target space changing underneath the predictor. The final proposals get 16,000 updates per fit. The evaluators get 72,000 updates with five-block windows and a further 24,000 with three-block windows. [`training/dynamics.py`](training/dynamics.py) specifies the learning rates and checkpoint selection. Some models use Sparrow on hidden matrices and AdamW on the other parameters, while others use AdamW throughout.
+After freezing the encoders, we can train on longer unrolled predictions without the target space changing underneath the predictor. The final proposals get 16,000 updates per fit. The evaluators get 72,000 updates with five-block windows and a further 24,000 with three-block windows. [`training/dynamics.py`](training/dynamics.py) specifies the learning rates and checkpoint selection. Some models use Sparrow on hidden matrices and AdamW on the other parameters, while others use AdamW throughout.
 
 ## Choosing a movement
 
@@ -102,19 +102,19 @@ After freezing the encoders, I can train on longer unrolled predictions without 
 
 There can be several perfectly sensible ways to get around the T. The average of a route around the left and a route around the right might go straight through it.
 
-I train a [conditional flow model](routes.py) to generate different possibilities. Each token describes a block of five 2D commands and the 64-dimensional visual code reached afterwards. For the visual part I subtract a straight interpolation between the start and goal codes. That makes it easy to express how a route deviates from a direct path.
+We train a [conditional flow model](routes.py) to generate different possibilities. Each token describes a block of five 2D commands and the 64-dimensional visual code reached afterwards. For the visual part, we subtract a straight interpolation between the start and goal codes. That makes it easy to express how a route deviates from a direct path.
 
-Training mixes the recorded sequence with Gaussian noise and asks the model to predict the direction from noise to the sequence. At inference it starts with fresh noise and takes ten integration steps. I use the sampled commands and let the separate dynamics models predict their consequences.
+Training mixes the recorded sequence with Gaussian noise and asks the model to predict the direction from noise to the sequence. At inference it starts with fresh noise and takes ten integration steps. We use the sampled commands and let the separate dynamics models predict their consequences.
 
-I draw 30 sequences at each of 10, 15, 20, 25, 30, 40, 50, 60 and 75 active commands. Then I append zeros. The robot can finish a short move quickly or spend time on a detour.
+We draw 30 sequences at each of 10, 15, 20, 25, 30, 40, 50, 60 and 75 active commands. Then we append zeros. The robot can finish a short move quickly or spend time on a detour.
 
 ### Refining and checking the plans
 
-Each of the three encoders has three predictors. Each predictor rolls forward five commands at a time, using its own last prediction as input. At a stationary start I set the previous code equal to the current one.
+Each of the three encoders has three predictors. Each predictor rolls forward five commands at a time, using its own last prediction as input. At a stationary start, we set the previous code equal to the current one.
 
-I compare each forecast with the goal in **that encoder's own coordinates**. I average the resulting squared errors across models and across two times, the planned finish and five commands later. This lets models disagree about how to represent a scene without having to line up individual features across encoders.
+We compare each forecast with the goal in **that encoder's own coordinates**. We average the resulting squared errors across models and across two times, the planned finish and five commands later. This lets models disagree about how to represent a scene without having to line up individual features across encoders.
 
-There's a useful second check. The start and goal images imply some overall change. The command sequence should be consistent with it. I learn two linear combinations of the entire padded action sequence that are predictable from the difference between learned visual features. The two directions are normalized and decorrelated under the action second moment. Then I freeze those directions and train a [small image transformer](image_agreement.py) to measure the same change directly from RGB.
+There's a useful second check. The start and goal images imply some overall change. The command sequence should be consistent with it. We learn two linear combinations of the entire padded action sequence that are predictable from the difference between learned visual features. The two directions are normalized and decorrelated under the action second moment. Then we freeze those directions and train a [small image transformer](image_agreement.py) to measure the same change directly from RGB.
 
 If $v$ is that network, $u$ the flattened sequence of 80 pairs of commands, and $W$ the learned $160 \times 2$ projection, the extra cost is
 
@@ -159,7 +159,7 @@ The fresh goals were generated after fixing the adaptive rule. The nine developm
 
 There's a useful way to separate a search failure from a prediction failure. Freeze the shortlist, execute every candidate afterwards, and replace the predicted codes with encodings of the actual outcomes. Would the same distance function have picked a better plan?
 
-I tried that in a separate development experiment with 6,144 goals and 32 finalists each. I removed perturbations and the visual check from both final rankings for this comparison.
+We tried that in a separate development experiment with 6,144 goals and 32 finalists each. We removed perturbations and the visual check from both final rankings for this comparison.
 
 | How the finalist was chosen | Holds at 20 | Holds at 5 |
 | --- | ---: | ---: |
@@ -167,10 +167,10 @@ I tried that in a separate development experiment with 6,144 goals and 32 finali
 | Closest observed codes | 6,144 | 5,619 |
 | At least one physically successful candidate | 6,144 | 5,914 |
 
-Only the first row is available before acting. This convinced me the encoder could recognize a good solution much more reliably than the predictor could forecast one. At the tighter tolerance there's room to improve both. This repository focuses on reproducing the final controller. The exploratory experiments above aren't part of the training script.
+Only the first row is available before acting. This convinced us the encoder could recognize a good solution much more reliably than the predictor could forecast one. At the tighter tolerance there's room to improve both. This repository focuses on reproducing the final controller. The exploratory experiments above aren't part of the training script.
 
-Two development replays illustrate why I still care about ranking. In [#0299](https://scottjmaddox.github.io/push-t-solution/#grid-53-15261/299) the extra search found a much better push. In [#0518](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263/518) the predicted cost was only 0.0768, so the planner was confident enough to skip the extra searches. That's the one where it picked the only bad plan.
+Two development replays illustrate why we still care about ranking. In [#0299](https://scottjmaddox.github.io/push-t-solution/#grid-53-15261/299) the extra search found a much better push. In [#0518](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263/518) the predicted cost was only 0.0768, so the planner was confident enough to skip the extra searches. That's the one where it picked the only bad plan.
 
-Finally, I wouldn't read 99.87% as having solved robotics, or even every version of PushT. Tighten both tolerances from 20 to 5 and the same fresh plans hold on 2,098 of 3,072 goals. Start the robot in motion and one picture leaves out information about velocity. A real robot also has to contend with the world changing while it thinks. On a warmed-up RTX 5090 the original controller took about 0.72 seconds for an ordinary decision and 2.30 seconds with four extra searches. Here the simulator waits.
+Finally, we wouldn't read 99.87% as having solved robotics, or even every version of PushT. Tighten both tolerances from 20 to 5 and the same fresh plans hold on 2,098 of 3,072 goals. Start the robot in motion and one picture leaves out information about velocity. A real robot also has to contend with the world changing while it thinks. On a warmed-up RTX 5090 the original controller took about 0.72 seconds for an ordinary decision and 2.30 seconds with four extra searches. Here the simulator waits.
 
-The part I'd like to carry over to other problems is the training loop. Let the robot try things, learn from what actually happened, then give it more practice making exactly the kinds of predictions its own planner is going to rely on.
+The part we'd like to carry over to other problems is the training loop. Let the robot try things, learn from what actually happened, then give it more practice making exactly the kinds of predictions its own planner is going to rely on.
