@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solving PushT in one shot</title>
+  <meta name="description" content="Explore every success and failure of an open-loop PushT planner trained from play.">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./viewer.js"></script>
+</head>
+<body>
+  <header><nav class="wrap">
+    <a href="./" class="brand"><img src="./mark.svg" width="31" height="31" alt="">PushT</a>
+    <a href="#method">How it works</a>
+    <a class="repo" href="https://github.com/scottjmaddox/push-t-solution">GitHub ↗</a>
+  </nav></header>
+  <main class="wrap">
+    <section class="intro">
+      <div>
+        <h1>Solving PushT in one shot</h1>
+        <p>The red circle has to push the T into its outline, then get to its own target.
+          The robot sees a start image and a goal image. It plans the whole move before it starts.</p>
+      </div>
+      <div class="stat"><strong>99.87%</strong>3,068 of 3,072 fresh goals</div>
+    </section>
+    <div class="viewer">
+      <section class="player panel" aria-label="Replay">
+        <div class="bar">
+          <h2 id="name">Loading…</h2><span id="result" class="badge"></span>
+          <span id="details"></span>
+          <button id="prev" class="icon" aria-label="Previous replay" title="Previous replay (K)">
+            <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button id="next" class="icon" aria-label="Next replay" title="Next replay (J)">
+            <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        </div>
+        <div class="stage">
+          <svg id="scene" viewBox="0 0 512 512" role="img" aria-label="PushT simulation with goal outlines and pusher paths">
+            <defs>
+              <path id="shape" d="M-60 0H60V30H15V120H-15V30H-60Z"/>
+            </defs>
+            <g id="objects" visibility="hidden">
+              <g id="target"><use href="#shape"/><circle r="15"/></g>
+              <use href="#shape" id="piece"/>
+              <polyline id="travelled"/>
+              <polyline id="plan"/>
+              <circle id="pusher" r="15"/>
+              <use href="#target" id="outlines"/>
+            </g>
+          </svg>
+          <div class="legend">
+            <span><i class="goal"></i>Goal</span>
+            <span><i class="route"></i>Final plan</span>
+            <span><i class="done"></i>Travelled</span>
+          </div>
+          <div id="message" role="status">Loading replay…</div>
+          <noscript>Please enable JavaScript to watch the replays.</noscript>
+        </div>
+        <div class="controls">
+          <input type="range" id="scrub" value="0" min="0" max="0" aria-label="Command">
+          <div class="buttons">
+            <button id="play" class="icon" aria-label="Play" title="Play or pause (Space)">
+              <svg viewBox="0 0 24 24"><path id="symbol" d="M7 4v16l13-8Z"/></svg></button>
+            <button id="reset" class="icon" aria-label="Restart" title="Restart (R)">
+              <svg viewBox="0 0 24 24"><path d="M4 10a8.2 8.2 0 1 1 1.4 7M4 4v6h6"/></svg></button>
+            <button id="back" class="icon" aria-label="Back one step" title="Back one step (←)">
+              <svg viewBox="0 0 24 24"><path d="M18 5 8 12l10 7ZM5 5v14"/></svg></button>
+            <button id="forward" class="icon" aria-label="Forward one step" title="Forward one step (→)">
+              <svg viewBox="0 0 24 24"><path d="m6 5 10 7-10 7ZM19 5v14"/></svg></button>
+            <span class="readout"><span id="phase">Step</span> <b id="step">0 / 0</b></span>
+            <select id="speed" aria-label="Playback speed">
+              <option value=".25">0.25×</option><option value=".5">0.5×</option>
+              <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+            </select>
+          </div>
+        </div>
+      </section>
+      <section class="library panel" aria-label="Browse replays">
+        <div class="bar">
+          <h2>Replays</h2>
+          <select id="suite" aria-label="Evaluation set">
+            <option value="test">Fresh goals</option>
+            <option value="grid">Development goals</option>
+            <option value="all">Both sets</option>
+          </select>
+        </div>
+        <div class="filters">
+          <div id="status" role="group" aria-label="Result">
+            <button data-value="all" aria-pressed="true">All</button>
+            <button data-value="success" aria-pressed="false">Success</button>
+            <button data-value="failure" aria-pressed="false">Failure</button>
+          </div>
+          <div class="filterline">
+            <input type="search" id="find" placeholder="Goal #" inputmode="numeric" aria-label="Goal number">
+            <select id="length" aria-label="Length in steps"><option value="">Any length</option></select>
+            <select id="order" aria-label="Sort by"><option value="id">Goal order</option>
+              <option value="long">Longest</option><option value="short">Shortest</option></select>
+          </div>
+        </div>
+        <div class="columns"><span>Goal</span><span>Fit / seed</span><span>Steps</span><span>Result</span></div>
+        <div id="rows" tabindex="0" aria-label="Matching replays"></div>
+        <div class="pagination">
+          <span id="count" aria-live="polite"></span>
+          <button class="icon" id="older" aria-label="Previous page">←</button>
+          <button class="icon" id="newer" aria-label="Next page">→</button>
+        </div>
+      </section>
+    </div>
+    <p class="hint">Each replay includes five idle steps at the end. The dark dotted path shows where the pusher goes when the simulator executes the chosen plan. The solid line fills in as you watch.</p>
+    <section id="method">
+      <h2>How does it work?</h2>
+      <p>Imagine trying to turn the T a little. You'd probably push near one end of the crossbar. How would a robot figure that out if all it had were pictures and a way to move?</p>
+      <p>I let it play in a simulator. First it moves at random. Then it gets to practice reaching goals and learn from what actually happened, including the misses. From that experience it learns how to turn an image into a short list of numbers, and how those numbers change when it moves.</p>
+      <p>Given two 48 × 48 color images, the robot comes up with 270 possible moves of different lengths. It refines them in its learned model of the world, checks how well they work with small changes to the commands, and picks one. If even the best looks risky, it can do four more searches. Once it starts moving, it never looks again.</p>
+      <h2>What counts as success?</h2>
+      <p>Both the T and the circle have to be in place at the planned finish and stay in place for five more steps. In this version of PushT everything starts at rest, and each goal was reached by a random sequence of moves. The robot never gets to see that sequence.</p>
+      <p>I tried it on 3,072 fresh goals and it missed four. The development set has 1,024 goals that I used while working on the planner. I ran each of those nine times with different model fits and random seeds. It missed once in 9,216 tries.</p>
+      <p><a href="https://github.com/scottjmaddox/push-t-solution/blob/main/APPROACH.md">Read about the approach ↗</a> &nbsp; <a href="https://github.com/scottjmaddox/push-t-solution#reproducing-the-result">Reproduce it from scratch ↗</a></p>
+    </section>
+  </main>
+  <footer class="wrap">PushT &nbsp; / &nbsp; <a href="https://github.com/scottjmaddox">Scott Maddox</a></footer>
+</body>
+</html>

@@ -1,0 +1,110 @@
+# Solving PushT in one shot
+
+If I give a robot a picture of where it is and a picture of where I want it to end up, can it figure out the entire sequence of moves up front? How much of that can it learn just by playing around?
+
+PushT is a little 2D robotics problem. You control the red circle. You can push the blue T, but you can't grab it. In this version you have to get the T to the right position **and rotation**, get the circle to its own target, and leave both there.
+
+<a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-0.png" alt="Start of the first attempt" width="32%"></a> <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-19.png" alt="After the first push" width="32%"></a> <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-55.png" alt="Both objects at their goals" width="32%"></a>
+
+[**Watch the replays**](https://scottjmaddox.github.io/push-t-solution/) · [How it works and what I learned](APPROACH.md) · [Run it yourself](#reproducing-the-result)
+
+I like [the first example](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, the circle heads off towards its own target. Then it doubles back, gives the T one more nudge, and heads back across the board. It decided to do all of that **before it moved**.
+
+The planner gets two 48 × 48 RGB images. It gets no more observations once it starts moving. That's what I mean by *open loop*. It learns from random play and its own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss.
+
+## How well does it work?
+
+| Stationary starts | Successful holds | Rate |
+| --- | ---: | ---: |
+| Fresh goals, one attempt each | 3,068 / 3,072 | **99.87%** |
+| Development goals, nine attempts each | 9,215 / 9,216 | 99.989% |
+
+I'd go by the first number. I used the 1,024 development goals repeatedly while working on the planner. The nine runs vary the proposal and action-check fit and the search seed. They share the same world models.
+
+The robot has to be within tolerance at the end of its plan and stay there through five idle commands. This is a specific test with reachable goals, everything starting at rest, and a simulator that waits while we plan. The [task definition](APPROACH.md#what-counts-as-success) matters quite a bit when comparing PushT results.
+
+All 12,288 attempts are in the viewer. Choose **Both sets → Failure** to see every miss. You can also pick a length, sort by duration, scrub, or step one command at a time. The green dots mark the goal. The dark dots trace the pusher's path for the chosen plan, recorded in simulation. The solid trail shows the part you've watched so far.
+
+### Watch locally
+
+The site in [`docs/`](docs/) is self-contained. From the root of the checkout, run
+
+```sh
+uv run --no-project python -m http.server 8000 --bind 127.0.0.1 --directory docs
+```
+
+Open [localhost:8000](http://127.0.0.1:8000/). No GPU or Python packages are needed for playback. Space plays or pauses, the arrow keys step, R restarts, and J and K move between replays. Copy the URL to share the selected attempt.
+
+## Reproducing the result
+
+I used Linux and a single RTX 5090 with 32 GB of GPU memory. The [uv](https://docs.astral.sh/uv/) lockfile pins the Python 3.12 environment. Run everything from the repository root.
+
+```sh
+git clone https://github.com/scottjmaddox/push-t-solution.git
+cd push-t-solution
+uv sync --locked
+```
+
+**To check the scores on CPU**, regenerate the tasks and execute the original commands in the simulator.
+
+```sh
+uv run --locked python tasks.py
+uv run --locked python evaluate.py --reference
+```
+
+[`reference.npz`](reference.npz) contains just the chosen commands and their active lengths. The evaluator measures success again. The commands and viewer files are never used for training or search. The task generator replays random walks from the [accepted seeds](seeds/) and checks that they reach the goal. Add `--scan` to `tasks.py` to repeat rejection sampling too.
+
+**To train and plan from scratch**, run
+
+```sh
+uv run --locked python train.py
+uv run --locked python tasks.py
+uv run --locked python evaluate.py
+```
+
+Training generates its own experience in the simulator. No dataset or model download is needed beyond the locked dependencies. This is a substantial run. I'd budget many hours, a CUDA GPU with bfloat16 and CUDA graph support, and about 150 GB of free disk for the environment and intermediate data. Several collectors use up to 16 worker processes.
+
+- `train.py` runs the [training sequence](APPROACH.md#training-from-scratch) and writes `work/full/controller-{51,52,53}.pt`. Rerun it to skip completed stages. To start over, move `work/full` aside first.
+- `evaluate.py` plans and scores both sets. Use `--suite test` for just the fresh goals or `--suite grid` for the repeated development runs. The evaluator saves each completed group under `work/full/results/`. Move that directory aside to force new decisions with the same weights.
+- The reported results are from the original training run. Fresh training, GPU arithmetic and search randomness can change the exact movements and counts. The fits share three image encoders and a bank of predictors.
+
+**For a quick CUDA smoke test**, use the same stages with tiny collections and short training loops. This checks the plumbing. Expect poor scores.
+
+```sh
+uv run --locked python train.py --smoke
+uv run --locked python tasks.py --count 8 --output work/smoke/tasks
+uv run --locked python evaluate.py --smoke --tasks work/smoke/tasks --suite test
+```
+
+### Using the planner
+
+```python
+import numpy as np
+from planner import Planner
+
+policy = Planner.load()  # Loads work/full/controller-53.pt once.
+with np.load("work/tasks/test0.npz") as tasks:
+    start, goal = tasks["images"][0]  # Each is uint8 RGB with shape (48, 48, 3).
+commands = policy.act(start, goal, seed=72100)
+```
+
+Execute the returned pairs of relative commands in order at 10 Hz, including the five trailing zeros. The policy needs only the weights and the two images. Evaluation batches eight tasks at a time, so a single call can draw a different plan for the same seed.
+
+### Viewing a new run
+
+Export into a local copy of the site to keep the reference replays intact.
+
+```sh
+mkdir -p work/preview
+cp docs/index.html docs/viewer.js docs/style.css docs/mark.svg work/preview/
+uv run --locked python export_viewer.py --output work/preview/data
+uv run --no-project python -m http.server 8000 --bind 127.0.0.1 --directory work/preview
+```
+
+By default the exporter reads `work/full/results`. To rebuild the published replays after CPU verification, add `--runs work/reference/results`. The text on the page describes the original results. The replay list comes from the export.
+
+### Tests and hosting
+
+`uv run --locked python -m pytest -q` runs the CPU tests. For the optional browser test, install Chromium with `uv run --no-project --with playwright playwright install chromium` and run `uv run --no-project --with playwright python tests/browser.py`.
+
+The [GitHub Pages source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) is `main` → `/docs`. No server-side code or build step is needed.
