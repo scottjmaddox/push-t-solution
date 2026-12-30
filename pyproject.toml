@@ -1,0 +1,20 @@
+[project]
+name = "push-t-solution"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "stable-worldmodel==0.1.1",
+    "pymunk>=7.0,<8",
+    "pygame==2.6.1",
+    "shapely>=2",
+    "opencv-python-headless>=4.10",
+    "torch==2.13.0",
+    "imageio>=2.39",
+    "h5py>=3.12",
+    "hdf5plugin>=5",
+    "zarr==2.18.7",
+    "einops>=0.8",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
