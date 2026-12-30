@@ -146,7 +146,12 @@ Take a 25-command clip. We have six pictures, taken at steps 0, 5, 10, 15, 20 an
 
 - **Predict the outcome.** Each predictor sees the code at step 5, how it changed since step 0, and the five commands that follow. It predicts the code at step 10.
 - **Check the prediction.** We encode the picture the robot actually saw at step 10. As in pretraining, we measure how close the prediction is and whether it identifies the right picture in the batch. Here we use a smoothed root mean square error for the distance term. We do this at every five-command interval in the clip.
-- **Learn which actions could get us there.** The models that propose actions use the pictures at steps 0 and 25 to learn which command sequences might connect them. Their errors also influence what the encoder learns, but we give that feedback less weight.
+
+Now look at the whole clip. **Given the first and last pictures, what could the robot have done to get from one to the other?** The 25 commands we recorded give us one possible answer.
+
+We use that example to train two proposal models during practice. Both get the encoder's codes for the first and last pictures. One tries to predict all 25 recorded commands directly. The other learns a distribution over possible movements, so we can sample several different plans for the same pair of pictures.
+
+We also let both proposal models influence which details the image encoder keeps. We [scale down their gradients](training/joint_fit.py) only when updating the encoder. We use 25% of the first model's gradient and 1% of the second's. Each proposal model gets its full gradient when updating its own weights.
 
 During these [joint updates](training/joint_fit.py), the same picture can get a different code as the encoder learns. That's why we save the pictures. Each time we revisit the clip, we use the current encoder for both the input at step 5 and the target at step 10.
 
