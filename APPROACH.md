@@ -64,7 +64,13 @@ We use a **joint embedding predictive architecture** (JEPA). The same encoder pr
 
 [Assran et al. introduced I-JEPA](https://arxiv.org/abs/2301.08243) to predict features of missing regions within an image. [LeWorldModel](https://arxiv.org/abs/2603.19312) applies this general idea across time, conditioning the prediction on actions. That's the setting we care about here.
 
-There's a catch. If the encoder gives every image the same code, the predictor can be perfectly accurate without learning anything about pushing. That's **representation collapse**. LeWorldModel uses a regularizer called SIGReg that encourages codes to follow a Gaussian distribution. We give the predictor a second task. **Given the prediction and a batch of 192 possible outcomes, which picture actually came next?**
+There's a catch. If the encoder gives every image the same code, the predictor can be perfectly accurate without learning anything about pushing. That's **representation collapse**. LeWorldModel uses a regularizer called SIGReg that encourages codes to follow a Gaussian distribution.
+
+We give the predictor a second task. **Given its prediction and the 192 outcome images in the batch, which picture did the robot actually see after those commands?**
+
+We score that answer with **InfoNCE**, the loss van den Oord, Li and Vinyals introduced in [*Representation Learning with Contrastive Predictive Coding* (2018, §2.3, Eq. 4)](https://arxiv.org/pdf/1807.03748#page=3). [Guo et al. (2018)](https://arxiv.org/pdf/1811.06407#page=4) conditioned the prediction on the intervening actions and trained a classifier to tell a real outcome from a randomly chosen alternative.
+
+A particularly close robotics example is [Yan et al.'s contrastive forward model (2020)](https://arxiv.org/pdf/2003.05436#page=3) for manipulating rope and cloth. They used the [other 127 examples in each batch](https://arxiv.org/pdf/2003.05436#page=5) as alternatives. We use the other 191. We also minimize the mean squared error between the prediction and the code for the observed image.
 
 Suppose one example is a push just above the center of the T and another is a push just below it. The two outcomes can have similar translations and very different rotations. To the extent that telling those pictures apart helps identify the right answer, the encoder has a reason to preserve orientation. It never sees an angle label. There's also no guarantee that every useful distinction will be represented equally well.
 
@@ -81,9 +87,7 @@ L=\frac{1}{B}\sum_i
 \right].
 $$
 
-The first term measures the mean squared error of the forecast. The second is a **contrastive loss**. For each prediction we score all 192 outcomes by similarity. In row 7, for instance, column 7 is the correct answer. Cross-entropy penalizes the model when it assigns that answer a low probability. A constant code gives every answer the same probability, $1/192$, so the classification loss is $\log 192$ before weighting. This makes collapse costly without guaranteeing that training will always avoid it.
-
-This matching task is a form of [InfoNCE from *Contrastive Predictive Coding*](https://arxiv.org/abs/1807.03748). A particularly close robotics precedent is [Yan et al.'s contrastive forward model](https://arxiv.org/abs/2003.05436). They trained an image encoder and an action-conditioned predictor together to plan how to manipulate rope and cloth.
+The first term measures the mean squared error of the forecast. The second is the **InfoNCE contrastive loss**. For each prediction we score all 192 outcomes by similarity. In row 7, for instance, column 7 is the correct answer. Cross-entropy penalizes the model when it assigns that answer a low probability. A constant code gives every answer the same probability, $1/192$, so the classification loss is $\log 192$ before weighting. This makes collapse costly without guaranteeing that training will always avoid it.
 
 Both pictures influence how the encoder learns. In technical terms, gradients flow through the encodings of both the starting image and the outcome. We keep a running average of the model weights to save at the end of training. The current encoder supplies the targets throughout.
 
