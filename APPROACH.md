@@ -29,7 +29,7 @@ Suppose the pusher needs to get to the other side of the T. We could go around t
 | What does the scene look like? | **Encoder** | Turns a picture into a list of 64 numbers, called an *embedding* or *code*. |
 | What could we try? | **Proposal model** | Given the start and goal codes and a duration, suggests a sequence of commands. We can ask it repeatedly to get different routes. |
 | What would happen if we tried it? | **Search predictor** | Forecasts how the scene code would change as we execute the commands. We use those forecasts to improve the plan. |
-| Do the commands account for the change we want? | **Visual check** | Compares the overall change implied by the commands with a separate measurement learned from the two images. |
+| Do the commands account for the change we want? | **Visual check** | Uses its own image encoder to measure the change from start to goal in two numbers. Compares those with two numbers computed from the commands. |
 | Which of the remaining plans would we trust? | **Evaluator** | A separately trained predictor forecasts what each finalist would do, including when we slightly perturb the commands. |
 
 The **planner** is the algorithm that uses all of these models to choose what to execute. For example, a proposal might take the left route but clip the corner of the T. If the predictors anticipate that contact, the planner can adjust the commands to give the corner more room. The evaluators get a fresh look at the result. They had no part in making those adjustments.
@@ -43,7 +43,7 @@ flowchart TD
     P --> O["Use nine search predictors to refine the commands"]
     O --> R["Keep the 32 most robust candidates"]
     R --> J["Score the finalists with 15 evaluators"]
-    I --> V["Visual check"]
+    I --> V["Visual check uses its own RGB encoder"]
     V --> O
     V --> J
     J --> A{"Is the best predicted error still high?"}
@@ -209,25 +209,39 @@ We draw 30 plans at each of nine durations, spanning 10, 15, 20, 25, 30, 40, 50,
 
 A related idea appears in [Janner et al.'s *Diffuser*](https://arxiv.org/abs/2205.09991), which generates whole trajectories using diffusion. Here the flow model supplies starting points for a separate optimization over the commands.
 
-### Refining and checking the plans
+### How we compare forecasts with the goal
 
 Each of the three encoders has three predictors. Each predictor rolls forward five commands at a time, using its own last prediction as input. At a stationary start, we set the previous code equal to the current one.
 
 We compare each forecast with the goal in **that encoder's own coordinates**. We average the resulting squared errors across models and across two times, the planned finish and five commands later. This lets models disagree about how to represent a scene without having to line up individual features across encoders.
 
-The **visual check** asks whether the commands, taken together, explain the change between the two pictures. It can catch an inconsistency even when the step-by-step forecast looks good.
+### What does the visual check measure?
 
-We learn two ways to summarize an entire plan. Each summary is a weighted sum of all the command values. We choose the weights so that a network looking at the start and end images can estimate the same two numbers. Over the training examples, we scale each summary to have a mean square of one and require the average product of the two summaries to be zero. This prevents the trivial solution of returning two zeros or measuring the same change twice.
+The [visual check](image_agreement.py) compares two estimates of the same change. It has its **own image encoder**, separate from the three 64-dimensional encoders used for forecasting.
 
-We then freeze those weights and train a [small image transformer](image_agreement.py) to estimate the change directly from the RGB pictures. When we score a candidate, we penalize disagreement between what the pictures imply and what we calculate from its commands.
+- **From the images.** We run the same small vision transformer $v$ on the start RGB image and the goal RGB image separately. The transformer outputs two numbers per image. We subtract the start values from the goal values and reuse that difference for every candidate.
+- **From the commands.** We pad the proposed plan with zeros to 80 two-dimensional commands. We flatten them into a vector $u$ of 160 numbers. A learned $160 \times 2$ matrix $W$ turns that vector into two weighted sums.
 
-If $v$ is that network, $u$ the plan padded to 80 pairs of commands and written as a single vector, and $W$ the learned $160 \times 2$ projection, the extra cost is
+The check returns the difference between these estimates. The planner adds the mean squared difference to the cost when refining plans and ranking finalists.
 
 $$
 C(u) = \tfrac12 \left\|v(\text{goal})-v(\text{start})-W^\top u\right\|_2^2.
 $$
 
-We never give the check the pusher's coordinates. Choosing two linear measurements is a design decision that may work particularly well for this action space.
+We checked the [first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1) on CPU with the original weights. The difference between the image encodings was about $(-0.86, 0.53)$. The chosen commands gave $(-0.85, 0.53)$. Idle commands would give $(0,0)$. Using the unrounded values, the penalty was about 0.00006 for the chosen plan and 0.51 for staying still.
+
+A small penalty means the two estimates agree. We never convert it into a probability of success. Two plans can have the same weighted sums and make very different contact with the T. That's one reason we also check the step-by-step forecasts.
+
+<details>
+<summary>How we learn the two measurements</summary>
+
+We first [learn the command weights](training/agreement.py) from recorded movements. In this training stage a temporary network reads the three 64-dimensional codes for each image. We train it and $W$ together so that the change it measures between the start and the **observed outcome** matches the two command sums. We scale each sum to have a mean square of one over the training set and require the average product of the sums to be zero. That rules out returning two zeros or measuring the same change twice.
+
+We then freeze $W$ and [train the separate RGB encoder](training/consistency.py) on recordings from play and practice. It learns to predict the same two sums from the change between the start and outcome images. At planning time we substitute the desired goal image for the outcome. We never supply pusher coordinates or success labels.
+
+</details>
+
+### How we choose the final plan
 
 [`open_loop.py`](open_loop.py) and [`planner.py`](planner.py) implement the rest.
 
