@@ -89,12 +89,12 @@ This explains much of the code in [`training/`](training/). Several earlier cont
 | Initial encoders | Train three times, with seeds 51, 52 and 53, for 10,000 updates each. Each encoder starts with one predictor. |
 | Goal-directed practice | Fit models that propose commands from pairs of images. Search around those proposals, execute them, and collect eight rounds of 100-command sessions. Each session consists of four successive 25-command plans. |
 | Update the representation | Initialize three transitions per encoder from its first predictor, adjust the input and output units for standardized codes, and train them on different minibatches. Alternate data collection with short joint updates to the encoder, dynamics and action models. Replay actual images so that both sides use the current encoder. Then freeze the encoders. |
-| Longer movements | Collect five successive plans per reset on 8,192 resets per fit. Refit the dynamics. Train duration-conditioned proposals, then execute optimized plans from the three models on shared starts. Save what actually happened every five commands. |
-| Final models | Use that experience to refit the nine search predictors, train the three proposal models, and fit five new evaluators per encoder. Learn an additional check on the overall effect of the commands. Bundle one controller per proposal and check fit. |
+| Longer movements | Collect five successive plans per reset on 8,192 resets for each of the three encoders. Refit the dynamics. Train duration-conditioned proposals, then execute optimized plans from the three models on shared starts. Save what actually happened every five commands. |
+| Final models | Use that experience to refit the nine search predictors, train the three proposal models, and fit five new evaluators per encoder. Learn an additional check on the overall effect of the commands. Pair each proposal model with a separately trained visual check to make three versions of the planner. |
 
 The joint updates use a smoothed root mean square prediction error plus the same kind of batch matching at each five-command boundary. The inverse model and action model also send smaller gradients into the encoder. The initial two-frame objective above is the easiest place to see the anti-collapse idea in isolation.
 
-After freezing the encoders, we can train on longer unrolled predictions without the target space changing underneath the predictor. The final proposals get 16,000 updates per fit. The evaluators get 72,000 updates with five-block windows and a further 24,000 with three-block windows. [`training/dynamics.py`](training/dynamics.py) specifies the learning rates and checkpoint selection. Some models use Sparrow on hidden matrices and AdamW on the other parameters, while others use AdamW throughout.
+After freezing the encoders, we can train on longer unrolled predictions without the target space changing underneath the predictor. Each final proposal model gets 16,000 updates. The evaluators get 72,000 updates with five-block windows and a further 24,000 with three-block windows. [`training/dynamics.py`](training/dynamics.py) specifies the learning rates and checkpoint selection. Some models use Sparrow on hidden matrices and AdamW on the other parameters, while others use AdamW throughout.
 
 ## Choosing a movement
 
@@ -146,14 +146,22 @@ At the declared finish and at **each** of five subsequent zero commands, both te
 
 This prevents counting a plan that happens to pass through the goal on its way somewhere else. The score comes from full-precision physics. The browser draws interpolated poses stored at reduced precision and uses the recorded result.
 
-| Set | Goal numbers in the viewer | Proposal and check fit | Base search seed | Holds |
-| --- | --- | ---: | ---: | ---: |
-| Fresh | 1–1,024 | 53 | 72100 | 1,022 |
-| Fresh | 1,025–2,048 | 51 | 74100 | 1,024 |
-| Fresh | 2,049–3,072 | 52 | 76100 | 1,022 |
-| Development | 1–1,024 repeated nine times | 51, 52, 53 | 15261, 15262, 15263 | 9,215 |
+### How often did it work?
 
-The fresh goals were generated after fixing the adaptive rule. The nine development runs cross all three fits with all three search seeds. The same three encoder spaces and the same 24 transition models are shared throughout. On 1,023 of the 1,024 development problems all nine decisions worked. The viewer lists every attempt individually. The displayed seed is the base seed, with the batch offset added in [`evaluate.py`](evaluate.py).
+| Goal set | Distinct goals | Attempts per goal | Successful holds | Success rate |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh | 3,072 | 1 | 3,068 / 3,072 | **99.87%** |
+| Development | 1,024 | 9 | 9,215 / 9,216 | 99.989% |
+
+We generated the fresh goals after we settled on the rule for spending more time on a search. We gave the robot one attempt at each goal. That's the result we'd use to estimate how often it'll succeed on a new problem.
+
+On the development goals, we wanted to know how much success depended on getting lucky during training or search. We trained three pairs of models to propose and check actions. For each goal, we ran each pair with three different search seeds. We kept the three image encoders and 24 dynamics predictors fixed throughout. We counted every attempt. On 1,023 of the 1,024 goals, all nine attempts succeeded.
+
+### Reading the replay labels
+
+In the viewer, **Fit** identifies which trained proposal model and visual check we used. The labels 51, 52 and 53 come from the initial training seed of the encoder used to propose actions. The [proposal model](training/route_fit.py) and [visual check](training/consistency.py) each use their own training seeds derived from that label.
+
+**Seed** controls randomness during planning. Changing it lets us sample different plans with the same trained weights. The viewer shows the base seed. [`evaluate.py`](evaluate.py) lists the combinations for each set and adds the batch offset before planning.
 
 ## What's still missing?
 

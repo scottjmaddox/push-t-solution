@@ -19,7 +19,7 @@ The planner gets two 48 × 48 RGB images. It can compare hundreds of possible pl
 | Fresh goals, one attempt each | 3,068 / 3,072 | **99.87%** |
 | Development goals, nine attempts each | 9,215 / 9,216 | 99.989% |
 
-We'd go by the first number. We used the 1,024 development goals repeatedly while working on the planner. The nine runs vary the proposal and action-check fit and the search seed. They share the same world models.
+We'd go by the first number. We used the 1,024 development goals repeatedly while working on the planner. To check [how reliable the planner was on the same goal](APPROACH.md#how-often-did-it-work), we tried three versions of the planner with three search seeds each. All nine runs share the same world models.
 
 The robot has to be within tolerance at the end of its plan and stay there through five idle commands. This is a specific test with reachable goals, everything starting at rest, and a simulator that waits while we plan. The [task definition](APPROACH.md#what-counts-as-success) matters quite a bit when comparing PushT results.
 
@@ -66,7 +66,7 @@ Training generates its own experience in the simulator. No dataset or model down
 
 - `train.py` runs the [training sequence](APPROACH.md#training-from-scratch) and writes `work/full/controller-{51,52,53}.pt`. Rerun it to skip completed stages. To start over, move `work/full` aside first.
 - `evaluate.py` plans and scores both sets. Use `--suite test` for just the fresh goals or `--suite grid` for the repeated development runs. The evaluator saves each completed group under `work/full/results/`. Move that directory aside to force new decisions with the same weights.
-- The reported results are from the original training run. Fresh training, GPU arithmetic and search randomness can change the exact movements and counts. The fits share three image encoders and a bank of predictors.
+- The reported results are from the original training run. Fresh training, GPU arithmetic and search randomness can change the exact movements and counts. The three versions of the planner share the same image encoders and dynamics predictors.
 
 **For a quick CUDA smoke test**, use the same stages with tiny collections and short training loops. This checks the plumbing. Expect poor scores.
 
