@@ -10,7 +10,11 @@ PushT is a little 2D robotics problem. You control the red circle. You can push 
 
 Watch the red circle in [the first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, it heads toward its own target, then doubles back to give the T one more nudge. The robot planned both pushes **before it moved**.
 
-The planner gets two 48 × 48 RGB images. It can compare hundreds of possible plans before picking one. Once it starts moving, it gets no more observations. That's what we mean by *open loop*. It learns from random play and its own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss.
+The planner gets two 48 × 48 RGB images. A *proposal model* suggests 270 possible sequences of commands. A group of predictors, called an *ensemble*, forecasts what would happen if we tried each one. We use those forecasts to improve the plans, then ask a separate group of predictors to check the finalists. Once the robot starts moving, it gets no more observations. That's what we mean by *open loop*.
+
+We train these models on random play and the robot's own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss. The [whole planner](APPROACH.md#how-big-is-the-planner) has **15.16 million parameters**.
+
+We kept the ensemble because a plan that exploits one predictor's mistakes can look much worse to the others. In an [earlier comparison at about 9.86 million parameters per planner](evidence/README.md), the ensemble missed 7 times in 2,304 attempts. A single wider predictor and a single deeper predictor each missed 153 times.
 
 ## How well does it work?
 
@@ -19,11 +23,17 @@ The planner gets two 48 × 48 RGB images. It can compare hundreds of possible pl
 | Fresh goals, one attempt each | 3,068 / 3,072 | **99.87%** |
 | Development goals, nine attempts each | 9,215 / 9,216 | 99.989% |
 
-We'd go by the first number. We used the 1,024 development goals repeatedly while working on the planner. To check [how reliable the planner was on the same goal](APPROACH.md#how-often-did-it-work), we tried three versions of the planner with three search seeds each. All nine runs share the same world models.
+We'd go by the first number. We used the 1,024 development goals repeatedly while working on the planner. To check [how reliable the planner was on the same goal](APPROACH.md#how-often-did-it-work), we tried three versions of the planner with three search seeds each. We varied the model that suggests plans and the one that checks whether the commands match the desired change. The image encoders and predictors stayed fixed.
 
 The robot has to be within tolerance at the end of its plan and stay there through five idle commands. This is a specific test with reachable goals, everything starting at rest, and a simulator that waits while we plan. The [task definition](APPROACH.md#what-counts-as-success) matters quite a bit when comparing PushT results.
 
 All 12,288 attempts are in the viewer. Choose **Both sets → Failure** to see every miss. You can also pick a length, sort by duration, scrub, or step one command at a time. The green dots mark the goal. The dark dots trace the pusher's path for the chosen plan, recorded in simulation. The solid trail shows the part you've watched so far.
+
+### How long does it take to plan?
+
+On a single RTX 5090, we averaged **0.83 seconds to plan and 4.14 seconds to execute** across 64 consecutive goals. Planning took less time than the movement itself in all 64 cases, even excluding the final half-second hold.
+
+We execute the plan at 10 Hz. Updating it from a new observation at that rate would give us just 100 ms per update. Even an ordinary search took about 710 ms, so the current planner can't replan at every step. [Timing details and measurements](APPROACH.md#how-long-does-planning-take)
 
 ### Watch locally
 
@@ -89,6 +99,13 @@ commands = policy.act(start, goal, seed=72100)
 ```
 
 Execute the returned pairs of relative commands in order at 10 Hz, including the five trailing zeros. The policy needs only the weights and the two images. Evaluation batches eight tasks at a time, so a single call can draw a different plan for the same seed.
+
+After training and generating the tasks, you can check the parameter count on CPU and [time individual planning calls](APPROACH.md#how-long-does-planning-take) on an otherwise idle GPU.
+
+```sh
+uv run --locked python count_parameters.py
+uv run --locked python time_planner.py --output work/timing.csv
+```
 
 ### Viewing a new run
 
