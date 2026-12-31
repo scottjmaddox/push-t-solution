@@ -26,12 +26,12 @@ It planned both pushes **before it moved**. That's what we mean by *open loop*. 
 
 The board is 512 units across. Every 100 ms we send the pusher a command $(u_x,u_y)$, with each component between −1 and 1. For example, $(0.5,0)$ tells the pusher to aim 50 units to the right of its current position. In general the target offset is $100(u_x,u_y)$. How far it actually moves depends on the physics, including what it bumps into.
 
-The planner chooses when to stop. We check position and rotation at the planned stop and again after **each of five idle commands**. We call it a *hold* if both checks pass all six times.
+The planner chooses when to stop. We check position and rotation at that point. Over the next half second, we send five idle commands and check again after each one. We call it a *hold* if both checks pass all six times.
 
 - **Position.** The combined distance $\sqrt{\|\Delta p\|^2 + \|\Delta T\|^2}$ must be less than 20 simulator units. Here $\Delta p$ and $\Delta T$ are the two objects' position errors. If they're each 15 units off, the combined error is about 21.2, so that's a miss.
 - **Rotation.** The T must be less than 20° off.
 
-That last half second matters. A plan can pass right through the goal while the T is still sliding or spinning.
+We require a hold because the T can pass right through its target while it's still sliding or spinning.
 
 We use the PushT simulator in [`stable-worldmodel`](https://arxiv.org/abs/2605.21800) version 0.1.1. If you're comparing results across papers, check the success criterion. For example, [Chi et al.'s *Diffusion Policy*](https://arxiv.org/abs/2303.04137) reports how much of the target area the T covers. Here the pusher has a target too, and both objects have to stay within tolerance.
 
@@ -64,7 +64,7 @@ Say the pusher needs to get to the other side of the T. Should we go around the 
 - Given where we started and where we ended up, **what could we have done to get there?** We call a model that suggests a sequence of commands a *proposal model*. Ask it a few times and we might get routes around both sides.
 - Given where we started and the commands we sent, **where would we end up?** We call this model a *predictor*. If it thinks the left route will clip a corner of the T, we can adjust the commands to give the corner more room.
 
-Both work with *embeddings*, also called *codes*. An **encoder** turns each image into a vector of 64 numbers. The predictor forecasts how those numbers will change as we move. To score a plan, we can compare its forecast directly with the code for the goal image. We never have to draw the future image.
+Both models use an **encoder** that turns each image into a vector of 64 numbers. We call that vector an *embedding*. The predictor forecasts how those numbers will change as we move. We can score a plan by comparing the predicted embedding directly with the goal embedding, without ever reconstructing the future image.
 
 We use an *ensemble* of nine **search predictors** to improve the commands. Once we're done making changes, we ask fifteen separately trained predictors, the **evaluators**, to pick among the finalists. We also use a **visual check** to see whether the commands, taken together, could account for the change we want.
 
@@ -73,9 +73,9 @@ The *planner* is the algorithm that puts all of this together.
 ```mermaid
 flowchart TD
     I["Start and goal images"] --> E["Encode each image three ways"]
-    E -->|Codes from one encoder| P["One proposal model samples 30 plans at each of nine lengths"]
+    E -->|Embeddings from one encoder| P["One proposal model samples 30 plans at each of nine lengths"]
     P --> O["Refine all 270 plans using nine search predictors"]
-    E -->|Codes from all three| O
+    E -->|Embeddings from all three| O
     O --> R["Keep the 32 plans that score best under small command changes"]
     R --> J["Rank the finalists using 15 separate evaluators"]
     I --> V["Visual check with its own image encoder"]
@@ -95,7 +95,7 @@ The simulator waits until that last box. Everything above it runs on the learned
 
 We trained three versions of the proposal model, each paired with its own visual check. Each attempt uses **one pair**. All three versions share the same three image encoders, nine search predictors and fifteen evaluators.
 
-**Fit** in the viewer tells you which pair we used. The labels 51, 52 and 53 are the training seeds of the three encoders. Each proposal model uses the codes from its corresponding encoder. We derive separate training seeds for the [proposal model](training/route_fit.py) and [visual check](training/consistency.py) from that label.
+**Fit** in the viewer tells you which pair we used. The labels 51, 52 and 53 are the training seeds of the three encoders. Each proposal model uses the embeddings from its corresponding encoder. We derive separate training seeds for the [proposal model](training/route_fit.py) and [visual check](training/consistency.py) from that label.
 
 **Seed** controls the randomness in search. Changing it lets us try different plans with exactly the same weights. On the development set we ran all three fits with three search seeds each. [`evaluate.py`](evaluate.py) lists the combinations for both sets and adds the batch offset to the base seed shown in the viewer.
 
@@ -105,7 +105,7 @@ We trained three versions of the proposal model, each paired with its own visual
 
 If going left and going right both work, averaging the two routes might send the pusher straight into the T. We'd like to be able to sample either route for the same start and goal.
 
-We use a [conditional flow model](routes.py) for that. We give it the start and goal codes from one encoder, a duration, and some Gaussian noise. It turns the noise into a plan in ten steps. Changing the noise gives us different plans.
+We use a [conditional flow model](routes.py) for that. We give it the start and goal embeddings from one encoder, a duration, and some Gaussian noise. It turns the noise into a plan in ten steps. Changing the noise gives us different plans.
 
 We ask for 30 plans at each of nine lengths, 10, 15, 20, 25, 30, 40, 50, 60 and 75 commands. That gives us **270 starting points**. The proposal model's job ends here. From here on we can change every command it suggested.
 
@@ -114,7 +114,7 @@ We ask for 30 plans at each of nine lengths, 10, 15, 20, 25, 30, 40, 50, 60 and 
 
 We train it with [flow matching](https://arxiv.org/abs/2210.02747). Take a recorded trajectory and a sample of Gaussian noise. Pick a random point on the straight line from the noise to the trajectory. Given that mixture, how far along the line we are, and the start, goal and duration, the network learns to predict the vector from the noise to the trajectory. At planning time we start with fresh noise and follow the learned vector field for ten integration steps.
 
-A 40-command trajectory has eight blocks. Each holds ten numbers for five two-dimensional commands and 64 numbers describing the scene after those commands. We express the visual part as a deviation from a straight line between the start and goal codes. At step 20, for instance, we subtract the midpoint of those two codes from the observed code.
+A 40-command trajectory has eight blocks. Each holds ten numbers for five two-dimensional commands and 64 numbers describing the scene after those commands. We express the visual part as a deviation from a straight line between the start and goal embeddings. At step 20, for instance, we subtract the midpoint of that line from the observed embedding.
 
 We keep the generated commands and let the predictors work out what they'll do. The flow model's own estimate of the visual path doesn't enter the score. [Janner et al.'s *Diffuser*](https://arxiv.org/abs/2205.09991) takes a related approach to generating whole trajectories using diffusion.
 
@@ -126,7 +126,7 @@ Let's follow one of the 40-command proposals. We have four seconds to move. Mayb
 
 First we need a way to score the plan. The simulator can tell us how many degrees we're off **after** we try it. All we have now are the two images and a proposed sequence of commands.
 
-Each search predictor starts with the code for the initial image and forecasts the code after the first five commands. Then it uses that forecast as input for the next five. We keep going through command 40 and give it five more commands, all zero, to see where it thinks things will settle.
+Each search predictor takes the starting embedding and the first five commands and predicts the embedding at step 5. It uses that prediction as input for the next five commands. We keep going through command 40 and give it five more commands, all zero, to see where it thinks things will settle.
 
 Each encoder has three predictors. There's no reason for the seventh number in one encoder's output to mean the same thing as the seventh number in another's. So we compare each forecast with the goal in **that encoder's own coordinates**. We average the squared errors across the 64 coordinates, all nine predictors and two times, steps 40 and 45. We'll call that forecast error $F(u)$, where $u$ is the sequence of commands.
 
@@ -218,11 +218,11 @@ We kept it because the extra precision gave us some margin for error. When we ad
 <details>
 <summary>How we train the visual check without position labels</summary>
 
-We first [learn the command weights](training/agreement.py) from recorded movements. A temporary network takes the three 64-dimensional codes for each image and outputs two numbers. We train that network and $W$ together so the change from the start to the **observed outcome** matches the two weighted sums of the commands.
+We first [learn the command weights](training/agreement.py) from recorded movements. A temporary network takes the three 64-dimensional embeddings for each image and outputs two numbers. We train that network and $W$ together so the change from the start to the **observed outcome** matches the two weighted sums of the commands.
 
 There's an easy way to get this loss to zero. Both sides could always output zeros. To rule that out we constrain each command sum to have a mean square of one across the training set. We also require the average product of the sums to be zero so they can't both measure the same thing.
 
-We then freeze $W$ and [train a separate vision transformer](training/consistency.py) directly on RGB images from play and practice. It learns to recover those same two sums from the difference between its start and outcome encodings. At planning time we substitute the desired goal for the observed outcome.
+We then freeze $W$ and [train a separate vision transformer](training/consistency.py) directly on RGB images from play and practice. It learns to recover those same two sums from the difference between its embeddings of the start and outcome images. At planning time we substitute the desired goal for the observed outcome.
 
 </details>
 
@@ -232,27 +232,27 @@ So far we've assumed we have a way to turn images into 64 numbers that tell us e
 
 We could teach the encoder to estimate the positions and rotation directly. We have those labels in the simulator. But we'd like to learn from the same data we'd have on a robot with a camera, just the images and the commands we sent.
 
-We use a **joint embedding predictive architecture** (JEPA). Take two frames a few commands apart. Run the same encoder on both. Given the first code and the intervening commands, train a predictor to estimate the second code. Train the encoder at the same time, so it gets to learn which features of the image are worth predicting.
+We use a **joint embedding predictive architecture** (JEPA). Take two frames a few commands apart. Run the same encoder on both. Train a predictor to estimate the second frame's embedding from the first frame's embedding and the intervening commands. Train the encoder at the same time, so it gets to learn which features of the image are worth predicting.
 
 [Assran et al.'s I-JEPA](https://arxiv.org/abs/2301.08243) predicts features of missing regions within an image. [LeWorldModel](https://arxiv.org/abs/2603.19312) applies the idea across time and conditions the prediction on actions. That's the setting we're interested in.
 
-There's a fairly obvious problem with this. If the encoder gives every image the same code, the predictor can be perfectly accurate without learning anything about pushing. This is *representation collapse*. LeWorldModel uses a regularizer called SIGReg to encourage the codes to follow a Gaussian distribution.
+There's a fairly obvious problem with this. If the encoder gives every image the same embedding, the predictor can be perfectly accurate without learning anything about pushing. This is *representation collapse*. LeWorldModel uses a regularizer called SIGReg to encourage the embeddings to follow a Gaussian distribution.
 
-We give the predictor a second task. For each of the 192 predictions in a batch, we compare it with all 192 outcome codes. **Can we pick out the one that actually followed those commands?**
+We give the predictor a second task. We compare each prediction with the embeddings of all 192 outcomes in the batch. **Can we pick out the one that actually followed those commands?**
 
 Now imagine two pushes, one just above the center of the T and one just below. The T might move about the same distance but rotate in opposite directions. If that difference helps identify the right outcome, the encoder has an incentive to keep track of orientation. Nobody has to tell it what an angle is. Of course, if it can usually pick the right answer using position alone, we wouldn't count on it to distinguish small rotations.
 
 This matching loss is **InfoNCE**, introduced by van den Oord, Li and Vinyals in [*Representation Learning with Contrastive Predictive Coding* (2018, Section 2.3, Eq. 4)](https://arxiv.org/pdf/1807.03748#page=3). [Guo et al. (2018)](https://arxiv.org/pdf/1811.06407#page=4) used the intervening actions to distinguish a real outcome from a random alternative.
 
-A particularly close example is [Yan et al.'s contrastive forward model (2020)](https://arxiv.org/pdf/2003.05436#page=3) for manipulating rope and cloth. They used the [other 127 outcomes in the batch](https://arxiv.org/pdf/2003.05436#page=5) as alternatives. We use the other 191 and also minimize the mean squared error between the predicted and observed codes.
+A particularly close example is [Yan et al.'s contrastive forward model (2020)](https://arxiv.org/pdf/2003.05436#page=3) for manipulating rope and cloth. They used the [other 127 outcomes in the batch](https://arxiv.org/pdf/2003.05436#page=5) as alternatives. We use the other 191 and also minimize the mean squared error between the predicted and observed embeddings.
 
 ### The initial training loss
 
 Here we're learning the model weights. The commands are part of the recording, so they stay fixed. That's the reverse of what we do when we're [improving a plan](#how-we-improve-the-commands).
 
-For example $i$, let $z_i$ and $y_i$ be the codes for the first and last images. The predictor takes $z_i$ and the recorded commands and outputs $\hat y_i$. We normalize each vector so the root mean square (RMS) of its entries is one. That way the model can't increase the similarity score just by making the vectors longer.
+For example $i$, let $z_i$ and $y_i$ be the embeddings for the first and last images. The predictor takes $z_i$ and the recorded commands and outputs $\hat y_i$. We normalize each vector so the root mean square (RMS) of its entries is one. That way the model can't increase the similarity score just by making the vectors longer.
 
-We compute a score $s_{ij}$ between every prediction $i$ and every outcome $j$. With $B=192$ examples and $d=64$ numbers per code, [`predictive.py`](predictive.py) minimizes
+We compute a score $s_{ij}$ between every prediction $i$ and every outcome $j$. With $B=192$ examples and $d=64$ dimensions per embedding, [`predictive.py`](predictive.py) minimizes
 
 $$
 s_{ij}=\frac{\hat y_i^\top y_j}{d \cdot 0.08}, \qquad
@@ -263,7 +263,7 @@ L_{\text{train}}=\frac{1}{B}\sum_i
 \right].
 $$
 
-The first term pulls the prediction toward the observed code. The second is the matching loss. Think of a 192 × 192 table of scores. In row 7 we want column 7 to win. We apply a softmax across the row and use cross-entropy to penalize a low probability for that answer. With a constant code we'd get $1/192$ for every answer, so the matching loss would be $\log 192$ before weighting. That makes collapse expensive, though it doesn't guarantee we'll avoid it.
+The first term pulls the prediction toward the observed embedding. The second is the matching loss. Think of a 192 × 192 table of scores. In row 7 we want column 7 to win. We apply a softmax across the row and use cross-entropy to penalize a low probability for that answer. If every image had the same embedding, we'd get $1/192$ for every answer, so the matching loss would be $\log 192$ before weighting. That makes collapse expensive, though it doesn't guarantee we'll avoid it.
 
 Gradients flow through the encoder on **both** frames, including the one supplying the target. We keep an exponential moving average of the weights to save at the end of training. The targets always come from the current encoder.
 
@@ -273,7 +273,7 @@ Our [vision transformer](https://arxiv.org/abs/2010.11929) splits a 48 × 48 ima
 
 For initial training we sample pairs of frames one to five commands apart. We give the predictor five command slots and zero out any we don't need. Half the batch comes from ordinary random play. For the other half we pick from clips with large visual changes. We add independent Gaussian noise to both images with a standard deviation of one on the 0–255 scale.
 
-The predictor learns a *residual*, the change to add to the starting code. It also has an input for the difference between the current and previous codes, which gives it some information about motion. We set this input to zero during initial training. We also zero it when planning from a stationary start.
+The predictor learns a *residual*, the change to add to the starting embedding. It also has an input for the difference between the current and previous embeddings, which gives it some information about motion. We set this input to zero during initial training. We also zero it when planning from a stationary start.
 
 <details>
 <summary>Architecture details</summary>
@@ -290,8 +290,8 @@ A predictor can do well on random play and still be pretty bad at planning. Thin
 
 So we let the robot practice. We ask it to reach some goal A, it tries a plan, and it ends up at B instead. What do we do with a miss like that?
 
-- We give the **predictor** the starting code and the commands we sent. It should have predicted the code for B.
-- We give the **proposal model** the starting code and the code for **B as the goal**. We now know one sequence of commands that got us there.
+- We give the **predictor** the starting embedding and the commands we sent. Its target is the embedding of B.
+- We give the **proposal model** the same starting embedding, but use **B's embedding as the goal**. We now know one sequence of commands that got us there.
 
 That second use of the recording is called *goal relabeling*. [Ghosh et al.](https://arxiv.org/abs/1912.06088) used it to learn from an agent's own attempts. In [*Learning Latent Plans from Play*](https://arxiv.org/abs/1903.01973), Lynch et al. learned to propose plans from start and goal observations using play collected by people. Here we generate the play ourselves in the simulator.
 
@@ -306,7 +306,7 @@ If you look through [`training/`](training/), you'll see several planners that n
 | First five practice rounds | Use what we've learned so far to propose and improve plans. Try four successive 25-command plans per session. Train on the results and repeat. |
 | Build the ensemble | Hold the encoders fixed. For each encoder, start three predictors from the one we trained with it. Train them on different batches of play and practice data. |
 | Three more practice rounds | After each round, train each encoder together with its three predictors and two models that propose actions. All three groups learn from the same recorded attempts. |
-| Freeze the encoders | Keep the codes fixed from here on. Practice longer plans, train the final proposal models and visual checks, and train a separate set of predictors to evaluate the finalists. |
+| Freeze the encoders | From here on, a given image always has the same embedding. Practice longer plans, train the final proposal models and visual checks, and train a separate set of predictors to evaluate the finalists. |
 
 ### Why make three copies of a predictor?
 
@@ -314,23 +314,23 @@ We wanted several forecasts of the same plan, but we'd already spent 10,000 upda
 
 We make three identical copies and give each 30,000 more updates. They draw their own random batches, so their forecasts gradually diverge. We do this for all three encoders. That gives us the **nine search predictors**. We also [tried spending the same parameter budget on a single larger model](#why-use-an-ensemble).
 
-There's a small wrinkle when we reuse those weights. For planning, we center the codes by subtracting the mean code from random play, then divide by a common scale. [`change_units`](training/keep_head.py) adjusts the predictor's first and last layers so it reads the new coordinates and predicts changes in those same units.
+There's a small wrinkle when we reuse those weights. For planning, we subtract the mean embedding from random play and divide by a common scale. [`change_units`](training/keep_head.py) adjusts the predictor's first and last layers so it reads the new coordinates and predicts changes in those same units.
 
 ### What learns together during practice?
 
 Take one 25-command clip. We have images at steps 0, 5, 10, 15, 20 and 25. For the push between steps 5 and 10, each predictor gets three inputs.
 
-- The code at step 5.
-- The change in the code from step 0 to step 5.
+- The embedding at step 5.
+- The difference between the embeddings at steps 5 and 0.
 - The five commands we sent next.
 
-It predicts the code at step 10. We compare that prediction with the code for the image we actually saw at step 10 and ask it to pick the right outcome from the other clips in the batch. We do this at every five-command interval. At this stage the distance term in the loss is a smoothed root mean square error, $\sqrt{\mathrm{MSE}+0.03^2}$.
+The target is the embedding of the frame we actually saw at step 10. We measure how close the prediction comes and whether it picks out the right outcome among all the clips in the batch. We do this at every five-command interval. At this stage the distance term in the loss is a smoothed root mean square error, $\sqrt{\mathrm{MSE}+0.03^2}$.
 
-The two proposal models get a different view of the same clip. We give them just the codes at steps 0 and 25 and ask how we got from one to the other. One tries to predict all 25 commands directly. The other learns a distribution over ten numbers that describe the movement. We can sample several sets of those numbers and decode each into a different sequence of 25 commands.
+The two proposal models get a different view of the same clip. We give them just the embeddings at steps 0 and 25 and ask how we got from one to the other. One tries to predict all 25 commands directly. The other learns a distribution over ten numbers that describe the movement. We can sample several sets of those numbers and decode each into a different sequence of 25 commands.
 
 We let both tasks shape what the encoder pays attention to. For instance, it might be easy to predict that the T won't move in the next five steps, but hard to suggest how to push it without knowing its orientation. We [scale down the gradients](training/joint_fit.py) from the two proposal models as they enter the encoder, to 25% and 1% respectively. Each proposal model still gets the full gradient for its own weights.
 
-The encoder is changing during these [joint updates](training/joint_fit.py). If we saved the code for step 10 and reused it a thousand updates later, it might mean something different. So we save the images and encode them again each time we use the clip, on both sides of the prediction.
+The encoder is changing during these [joint updates](training/joint_fit.py). If we saved the embedding for step 10 and reused it a thousand updates later, it might mean something different. So we save the images and encode them again each time we use the clip, on both sides of the prediction.
 
 We do 1,800 joint updates after each of the three rounds. Then we freeze the encoders. The proposal models we used for practice have also served their purpose. We train the final flow models on the longer movements we collect next.
 
@@ -420,12 +420,12 @@ Go back to [#0518](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263
 
 There's still an ambiguity here. Did we predict the wrong outcome, or did the encoder think the wrong outcome looked close enough to the goal?
 
-In a separate development experiment we saved 32 finalists for each of 6,144 goals and ran all 196,608 plans in the simulator afterwards. We ranked each set twice. First we used the predicted codes at the planned stop and five commands later. Then we replaced them with codes for the images the robot actually saw at those two times. We kept the encoders, the candidates and the distance function fixed. For this comparison we left command noise and the visual check out of both final rankings.
+In a separate development experiment we saved 32 finalists for each of 6,144 goals and ran all 196,608 plans in the simulator afterwards. We ranked each set twice. First we used the predicted embeddings at the planned stop and five commands later. Then we replaced those predictions with embeddings of the images the robot actually saw at those two times. We kept the encoders, the candidates and the distance function fixed. For this comparison we left command noise and the visual check out of both final rankings.
 
 | How often could we pick a successful plan? | 20 units and 20° | 5 units and 5° |
 | --- | ---: | ---: |
-| Choose by predicted codes | 6,122 | 4,318 |
-| Choose by observed codes | 6,144 | 5,619 |
+| Choose by predicted embeddings | 6,122 | 4,318 |
+| Choose by observed embeddings | 6,144 | 5,619 |
 | At least one of the 32 plans worked | 6,144 | 5,914 |
 
 Only the first row is available before we move. At the usual tolerance, the encoders could pick a good plan every time once we showed them the outcomes. At the tighter tolerance, substituting observations for predictions gained us **1,301 holds**. Even then, we missed 295 goals with a working plan on the shortlist. On another 230, none of the finalists worked.
