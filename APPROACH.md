@@ -230,7 +230,7 @@ $$
 
 We checked the [first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1) on CPU with the original weights. The difference between the image encodings was about $(-0.86, 0.53)$. The chosen commands gave $(-0.85, 0.53)$. Idle commands would give $(0,0)$. Using the unrounded values, the penalty was about 0.00006 for the chosen plan and 0.51 for staying still.
 
-A small penalty means the two estimates agree. We never convert it into a probability of success. Two plans can have the same weighted sums and make very different contact with the T. That's one reason we also check the step-by-step forecasts.
+A small penalty means the two estimates agree. We never convert it into a probability of success. Two plans can have the same weighted sums and make very different contact with the T. That's one reason we also check the step-by-step forecasts. We [tested how well the planner works without the visual check](#how-specific-is-the-visual-check-to-pusht).
 
 <details>
 <summary>How we learn the two measurements</summary>
@@ -251,6 +251,23 @@ We then freeze $W$ and [train the separate RGB encoder](training/consistency.py)
 4. **Spend more compute selectively.** If the winning cost exceeds `0.098548375`, we run four more complete searches from the same images and execute the lowest-cost winner. That number was the 95th percentile of 3,072 earlier development decisions. It's a threshold on a model score, with no interpretation as a calibrated probability.
 
 We count a *hold* when both objects reach the goal at the planned finish and stay within tolerance through five idle commands. On the fresh goals, one search got 3,060 holds. Extra searches ran on 198 goals, changed the chosen plan on 180, and recovered eight misses without losing a hold. That brought the total to **3,068 / 3,072**. The extra planning all happens before the first command.
+
+### How specific is the visual check to PushT?
+
+**Without the visual check, the planner still succeeded on 3,053 of 3,072 goals (99.38%).** We reran the adaptive planner on the same test goals with the same trained weights and search seeds. We switched the check on and off independently while refining the commands and while ranking the finalists.
+
+| When we use the check | Successful holds | Mean pusher error | Mean T position error |
+| --- | ---: | ---: | ---: |
+| Both stages | 3,068 (99.87%) | 2.03 | 3.58 |
+| Refinement only | 3,068 (99.87%) | 2.05 | 3.59 |
+| Ranking only | 3,067 (99.84%) | 3.48 | 3.64 |
+| Neither | 3,053 (99.38%) | 3.92 | 3.63 |
+
+The position errors are in simulator units at the planned stop. The check helped most while the planner could still adjust the commands. It nearly halved the pusher error and barely changed the T position error. We kept the check because that precision mattered when the robot couldn't execute the plan exactly. We added independent Gaussian noise to each axis of every active command, with a standard deviation of 0.02 on the $[-1,1]$ scale. The full planner missed 73 times. Without the check it missed 147 times.
+
+Why does it work so well here? In PushT, each command gives the pusher a relative target offset. Adding up the commands gives a useful clue about how far the pusher will move in each direction. We chose to use two weighted sums and let the model learn the weights. When we inspected an early fit, those two numbers carried almost exactly the same information as the horizontal and vertical command totals.
+
+The assumption we'd question on another robot is whether a weighted sum of commands predicts a useful change in the image. For example, the same sequence of joint torques can move a robot arm very differently depending on the load it's carrying. The command projection would give the same two numbers in both cases. We haven't tested how well this check transfers to other tasks.
 
 ## What counts as success?
 
