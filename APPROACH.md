@@ -4,7 +4,7 @@
 
 One of the most interesting runs was [a failure](https://scottjmaddox.github.io/push-t-solution/#grid-52-15263/518). The planner had narrowed the search down to 32 plans. Afterwards, we went back and tried all 32 in the simulator.
 
-**31 worked. We picked the other one.**
+**31 worked. The planner picked the other one.**
 
 If we'd just watched the replay, we might have thought we needed to search longer. But how much better could we reasonably expect search to do here? We needed a better way to tell which plans would work.
 
