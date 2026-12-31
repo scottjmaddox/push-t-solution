@@ -132,7 +132,7 @@ The [GitHub Pages source](https://docs.github.com/en/pages/getting-started-with-
 
 ## How we used AI
 
-We used OpenAI’s Codex throughout this project. Scott Maddox set the research direction, proposed experiments, and reviewed results and replays to spot failure modes.
+We used OpenAI’s Codex throughout this project, with GPT-6.3-Astra as the model and reasoning effort set to `xhigh`. Scott J. Maddox set the research direction, proposed experiments, and reviewed results and replays to spot failure modes.
 
 Codex also proposed experiments, wrote much of the code, ran training and evaluation, and analyzed the results. We sometimes gave it several hours to explore an idea and decide what to try next based on what it found. Codex built the replay viewer and drafted the documentation.
 
