@@ -29,7 +29,7 @@ The board is 512 units across. Every 100 ms we send the pusher a command $(u_x,u
 The planner chooses when to stop. We check position and rotation at the planned stop and again after **each of five idle commands**. We call it a *hold* if both checks pass all six times.
 
 - **Position.** The combined distance $\sqrt{\|\Delta p\|^2 + \|\Delta T\|^2}$ must be less than 20 simulator units. Here $\Delta p$ and $\Delta T$ are the two objects' position errors. If they're each 15 units off, the combined error is about 21.2, so that's a miss.
-- **Rotation.** The T must be less than 20° off. We take the shorter way around, so 359° and 1° are only 2° apart.
+- **Rotation.** The T must be less than 20° off.
 
 That last half second matters. A plan can pass right through the goal while the T is still sliding or spinning.
 
