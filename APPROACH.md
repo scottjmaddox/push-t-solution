@@ -159,12 +159,12 @@ For our four-second plan we have **80 numbers we can change**, the horizontal an
 
 We want the predicted outcome to be close to the goal, the visual check to agree with the commands, and the motion to be reasonably smooth. We put those three terms together in a loss for the plan.
 
-$$
+```math
 L_{\text{plan}}(u) =
 \underbrace{F(u)}_{\text{forecast error}}
 + \underbrace{C(u)}_{\text{visual check}}
 + \underbrace{0.006 \sum_{t=1}^{H+1} \left\|u_t-u_{t-1}\right\|_2^2}_{\text{smoothness penalty}}.
-$$
+```
 
 Here $H=40$ and $u_0=u_{H+1}=0$. The last term penalizes sudden changes in the commands, including starting and stopping. A steady movement costs less than a series of jerks back and forth.
 
