@@ -297,6 +297,8 @@ That second use of the recording is called *goal relabeling*. [Ghosh et al.](htt
 
 ### Training from scratch
 
+On one RTX 5090, we estimate about **2 hours 15 minutes** to collect the training data and train all three fits. Generating the evaluation tasks and running all 12,288 attempts adds about **1 hour 30 minutes**. We plan for eight goals at a time during evaluation, so the [time to plan for a single goal](#how-long-does-planning-take) would overestimate the total. The [reproduction instructions](README.md#reproducing-the-result) show how to time a full run.
+
 If you look through [`training/`](training/), you'll see several planners that never show up in [`planner.py`](planner.py). We need them to collect the data that later versions learn from. Here's the sequence in [`train.py`](train.py).
 
 | Stage | What we do |

@@ -68,15 +68,19 @@ uv run --locked python evaluate.py --reference
 
 [`reference.npz`](reference.npz) contains just the chosen commands and their active lengths. The evaluator measures success again. The commands and viewer files are never used for training or search. The task generator replays random walks from the [accepted seeds](seeds/) and checks that they reach the goal. Add `--scan` to `tasks.py` to repeat rejection sampling too.
 
-**To train and plan from scratch**, run
+**To reproduce the full run from scratch**, we'd budget about **3 hours 45 minutes on one RTX 5090**. We estimate 2 hours 15 minutes for training, including collecting experience in the simulator, and another 1 hour 30 minutes to generate the tasks and evaluate all 12,288 attempts. These estimates come from individual stage timings and earlier batched evaluations.
 
-```sh
-uv run --locked python train.py
-uv run --locked python tasks.py
-uv run --locked python evaluate.py
+To time the whole run in Bash, start with an empty `work/full` directory and run all three commands together.
+
+```bash
+time (
+  uv run --locked python train.py &&
+  uv run --locked python tasks.py &&
+  uv run --locked python evaluate.py
+)
 ```
 
-Training generates its own experience in the simulator. No dataset or model download is needed beyond the locked dependencies. This is a substantial run. We'd budget many hours, a CUDA GPU with bfloat16 and CUDA graph support, and about 150 GB of free disk for the environment and intermediate data. Several collectors use up to 16 worker processes.
+You'll need a CUDA GPU with bfloat16 and CUDA graph support and about 150 GB of free disk for the environment and intermediate data. Several collectors use up to 16 worker processes. Training generates its own data, so there's no dataset or model to download.
 
 - `train.py` runs the [training sequence](APPROACH.md#training-from-scratch) and writes `work/full/controller-{51,52,53}.pt`. Rerun it to skip completed stages. To start over, move `work/full` aside first.
 - `evaluate.py` plans and scores both sets. Use `--suite test` for just the fresh goals or `--suite grid` for the repeated development runs. The evaluator saves each completed group under `work/full/results/`. Move that directory aside to force new decisions with the same weights.

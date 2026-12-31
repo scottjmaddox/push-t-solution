@@ -118,6 +118,7 @@
       <h2>What counts as success?</h2>
       <p>Both the T and the circle have to be in place at the planned finish and stay in place for five more steps. In this version of PushT everything starts at rest, and each goal was reached by a random sequence of moves. The robot never gets to see that sequence.</p>
       <p>We tested it on 3,072 fresh goals. It missed four. We also ran the planner nine times on each of the 1,024 goals we used during development, with different model fits and random seeds. It missed once in 9,216 tries.</p>
+      <p>We estimate about <strong>3 hours 45 minutes</strong> to reproduce the full run on one RTX 5090, including 2 hours 15 minutes for training and 1 hour 30 minutes for task generation and evaluation.</p>
       <p><a href="https://github.com/scottjmaddox/push-t-solution/blob/main/APPROACH.md">Read about the approach ↗</a> &nbsp; <a href="https://github.com/scottjmaddox/push-t-solution#reproducing-the-result">Reproduce it from scratch ↗</a></p>
       <h2 id="how-we-used-ai">How we used AI</h2>
       <p>We used OpenAI’s Codex throughout this project, with GPT-6.3-Astra as the model and reasoning effort set to <code>xhigh</code>. Scott J. Maddox set the research direction, proposed experiments, and reviewed results and replays to spot failure modes.</p>
