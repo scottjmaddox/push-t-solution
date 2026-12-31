@@ -2,7 +2,7 @@
 
 If we give a robot a picture of where it is and a picture of where we want it to end up, can it figure out the entire sequence of moves up front? How much of that can it learn just by playing around?
 
-PushT is a little 2D robotics problem. You control the red circle. You can push the blue T, but you can't grab it. In this version you have to get the T to the right position **and rotation**, get the circle to its own target, and leave both there.
+PushT is a little 2D robotics problem. You control the red circle, called the *pusher*. You can push the blue T, but you can't grab it. In this version you have to get the T to the right position **and rotation**, get the circle to its own target, and leave both there.
 
 <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-0.png" alt="Start of the first attempt" width="32%"></a> <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-19.png" alt="After the first push" width="32%"></a> <a href="https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1"><img src="examples/step-55.png" alt="Both objects at their goals" width="32%"></a>
 
@@ -10,11 +10,15 @@ PushT is a little 2D robotics problem. You control the red circle. You can push 
 
 Watch the red circle in [the first replay](https://scottjmaddox.github.io/push-t-solution/#test0-53-72100/1). After the first push, it heads toward its own target, then doubles back to give the T one more nudge. The robot planned both pushes **before it moved**.
 
-The planner gets two 48 × 48 RGB images. A *proposal model* suggests 270 possible sequences of commands. A group of predictors, called an *ensemble*, forecasts what would happen if we tried each one. We use those forecasts to improve the plans, then ask a separate group of predictors to check the finalists. Once the robot starts moving, it gets no more observations. That's what we mean by *open loop*.
+The planner gets two 48 × 48 RGB images, one of the starting scene and one of the goal. We run both images through three encoders. Each encoder produces a vector of 64 numbers per image, called an *embedding*. Our **self-supervised world model** predicts how those embeddings will change in response to the robot's commands.
 
-We train these models on random play and the robot's own attempts to reach goals. There are no expert demonstrations, pose labels or task rewards in the training loss. The [whole planner](APPROACH.md#how-big-is-the-planner) has **15.16 million parameters**.
+We train the encoders and predictors together using a [joint embedding predictive architecture (JEPA)](APPROACH.md#learning-what-to-predict). The robot learns from random play and its own attempts to reach goals. We don't use expert demonstrations, pose labels or task rewards in the training loss.
 
-We kept the ensemble because a plan that exploits one predictor's mistakes can look much worse to the others. In an [earlier comparison at about 9.86 million parameters per planner](evidence/README.md), the ensemble missed 7 times in 2,304 attempts. A single wider predictor and a single deeper predictor each missed 153 times.
+A *proposal model* suggests 270 possible plans. An *ensemble* of predictors forecasts where each plan would take us. We compare the predicted embeddings with the goal embeddings and backpropagate through the predictors to [improve the commands themselves](APPROACH.md#how-we-improve-the-commands). The model weights stay fixed.
+
+A separate ensemble evaluates the finalists. If even the best plan looks questionable, we search again. All of this happens before the robot moves. Once it starts executing the chosen plan, it gets no more observations. That's what we mean by *open loop*.
+
+The [whole planner](APPROACH.md#how-big-is-the-planner) has **15.16 million parameters**. We use ensembles because a plan that exploits one predictor's mistakes can look much worse to the others. In an [earlier comparison at about 9.86 million parameters per planner](evidence/README.md), the ensemble missed 7 times in 2,304 attempts. A single wider predictor and a single deeper predictor each missed 153 times.
 
 ## How well does it work?
 
@@ -25,7 +29,7 @@ We kept the ensemble because a plan that exploits one predictor's mistakes can l
 
 We'd go by the first number. We used the 1,024 development goals repeatedly while working on the planner. To check [how reliable the planner was on the same goal](APPROACH.md#how-often-did-it-work), we tried three versions of the planner with three search seeds each. We varied the model that suggests plans and the one that checks whether the commands match the desired change. The image encoders and predictors stayed fixed.
 
-The robot has to be within tolerance at the end of its plan and stay there through five idle commands. This is a specific test with reachable goals, everything starting at rest, and a simulator that waits while we plan. The [task definition](APPROACH.md#what-counts-as-success) matters quite a bit when comparing PushT results.
+We count a *hold* if both the pusher and the T are within tolerance at the planned stop and stay there for the next half second. We send five idle commands during that time and check again after each one. This is a specific test with reachable goals, everything starting at rest, and a simulator that waits while we plan. The [task definition](APPROACH.md#what-counts-as-success) matters quite a bit when comparing PushT results.
 
 All 12,288 attempts are in the viewer. Choose **Both sets → Failure** to see every miss. You can also pick a length, sort by duration, scrub, or step one command at a time. The green dots mark the goal. The dark dots trace the pusher's path for the chosen plan, recorded in simulation. The solid trail shows the part you've watched so far.
 
@@ -98,7 +102,7 @@ with np.load("work/tasks/test0.npz") as tasks:
 commands = policy.act(start, goal, seed=72100)
 ```
 
-Execute the returned pairs of relative commands in order at 10 Hz, including the five trailing zeros. The policy needs only the weights and the two images. Evaluation batches eight tasks at a time, so a single call can draw a different plan for the same seed.
+Send the relative movement commands in order at 10 Hz, including the five idle commands at the end. The policy needs only the weights and the two images. Evaluation batches eight tasks at a time, so a single call can draw a different plan for the same seed.
 
 After training and generating the tasks, you can check the parameter count on CPU and [time individual planning calls](APPROACH.md#how-long-does-planning-take) on an otherwise idle GPU.
 
